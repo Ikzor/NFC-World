@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  admin, answerPass, claimCard, crackVault, emptyWorld, GameError, join, meView, recover, reportGone, scan,
+  admin, answerPass, claimCard, crackVault, emptyWorld, GameError, join, meView, openAccount, recover, reportGone, scan,
   setPresent, type CardKind, type Ctx, type Player, type WorldState,
 } from "./game/engine";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
@@ -168,10 +168,11 @@ export class World extends DurableObject<Env> {
         const message = answerPass(w, player, str(b, "code"), str(b, "codename"), ctx);
         return reply(player, scan(w, player, str(b, "code"), ctx), message);
       }
+      case "account": return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx));
       case "vault": {
         const attempt = b.picklock === true ? "picklock" as const : { answer: str(b, "answer") };
-        const message = crackVault(w, player, str(b, "code"), attempt, ctx);
-        return reply(player, scan(w, player, str(b, "code"), ctx), message);
+        const message = crackVault(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
+        return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx), message);
       }
       case "gone": return reply(player, null, reportGone(w, player, ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);

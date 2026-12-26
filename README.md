@@ -19,7 +19,7 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 
 ## Kaartjes schrijven
 
-1. Kies in `/beheer` het aantal spelers en tik op **Maak de set** (5 spelers is 13 kaartjes).
+1. Kies in `/beheer` het aantal spelers en tik op **Maak de set** (5 spelers is 9 kaartjes).
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
@@ -27,6 +27,8 @@ Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
+- Er is één algemene kluis. Leg die op een vaste plek. Bij meer dan 20 spelers maakt de set er een extra bij; elke kluiskaart opent dezelfde kluis.
+- Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
 

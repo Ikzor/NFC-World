@@ -1,14 +1,20 @@
 import type { CardView, MeView, MissionView, PlayerResponse } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post } from "./dom";
+import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 
 const TOKEN = "nfcworld.speler";
-const cardCode = location.pathname.match(/^\/k\/([a-z0-9]+)$/)?.[1] ?? null;
+const codeIn = (path: string) => path.match(/^\/k\/([a-z0-9]+)$/)?.[1] ?? null;
+let cardCode = codeIn(location.pathname);
 
 let me: MeView | null = null;
 let card: CardView | null = null;
 let message: { text: string; bad: boolean } | null = null;
 let busy = false;
 let shown = "";
+let scanning = false;
+/** Gescand terwijl er nog een verzoek liep */
+let pendingScan: string | null = null;
+let lastScan = { code: "", at: 0 };
 
 const token = () => localStorage.getItem(TOKEN);
 
@@ -28,6 +34,51 @@ async function call(action: string, body: object = {}, keepCard = false) {
     busy = false;
   }
   render();
+  nextScan();
+}
+
+function nextScan() {
+  if (!pendingScan || busy) return;
+  cardCode = pendingScan;
+  pendingScan = null;
+  // Zo laat herladen hetzelfde kaartje zien
+  history.replaceState(null, "", `/k/${cardCode}`);
+  card = null;
+  void call("scan", { code: cardCode }).then(() => scrollTo({ top: 0 }));
+}
+
+function fail(text: string) {
+  message = { text, bad: true };
+  render();
+}
+
+function onTag(url: string | null) {
+  let code: string | null = null;
+  try {
+    code = url && codeIn(new URL(url).pathname);
+  } catch { /* geen geldig webadres */ }
+  if (!code) return fail("Dit kaartje hoort niet bij het spel.");
+  // Een kaartje dat even blijft liggen, telt als één scan
+  const repeat = code === lastScan.code && Date.now() - lastScan.at < 3000;
+  lastScan = { code, at: Date.now() };
+  if (repeat) return;
+  navigator.vibrate?.(60);
+  pendingScan = code;
+  nextScan();
+}
+
+/** Leest kaartjes in deze pagina, zodat Android er geen nieuwe tab voor opent. */
+async function startScanning(byHand: boolean) {
+  if (scanning) return;
+  scanning = true;
+  try {
+    await readTags(new AbortController().signal, (t) => onTag(t.url), () => fail("Dit kaartje is niet te lezen. Hou het iets langer stil."));
+  } catch (e) {
+    scanning = false;
+    // Automatisch starten mag stil mislukken; dan blijft de knop staan
+    if (byHand) return fail(e instanceof Error ? e.message : String(e));
+  }
+  render();
 }
 
 /** Stil verversen; laat een half ingevuld veld met rust. */
@@ -45,6 +96,7 @@ async function refresh() {
   } finally {
     busy = false;
   }
+  nextScan();
 }
 
 function form(label: string, button: string, attrs: Record<string, string>, submit: (value: string) => void) {
@@ -84,14 +136,10 @@ function cardPanel(c: CardView): HTMLElement | null {
   switch (c.kind) {
     case "game": return null;
     case "ownPass": return panel("Dit is jouw pas", h("p", {}, "Laat hem alleen scannen door wie je juiste codenaam noemt."));
-    case "ownVault": return panel("Dit is jouw kluis", h("p", {}, "Leg hem zichtbaar neer. Je logboek vertelt wie eraan zat."));
-    case "unclaimed": {
-      const what = c.card === "pass" ? "pas" : "kluis";
-      return panel(`Vrije ${what}, nummer ${c.number}`,
-        c.alreadyHasOne
-          ? h("p", {}, `Je hebt al een ${what}. Deze is voor iemand anders.`)
-          : h("button", { type: "button", click: () => void call("claim", { code: cardCode }) }, `Maak dit mijn ${what}`));
-    }
+    case "unclaimed": return panel(`Vrije pas, nummer ${c.number}`,
+      c.alreadyHasOne
+        ? h("p", {}, "Je hebt al een pas. Deze is voor iemand anders.")
+        : h("button", { type: "button", click: () => void call("claim", { code: cardCode }) }, "Maak dit mijn pas"));
     case "pass":
       if (!c.active) return panel(`De pas van ${c.owner}`, h("p", {}, "Er is nu geen ronde bezig."));
       return panel(`De pas van ${c.owner}`,
@@ -99,16 +147,26 @@ function cardPanel(c: CardView): HTMLElement | null {
           : form("Welke codenaam noemde je?", "Haal de informatie op", { name: "codenaam", maxlength: "40" },
             (codename) => void call("pass", { code: cardCode, codename })));
     case "vault":
-      if (!c.active) return panel(`De kluis van ${c.owner}`, h("p", {}, "Er is nu geen ronde bezig."));
-      if (c.codename) return panel(`De kluis van ${c.owner}`, h("p", {}, "Codenaam deze ronde:"), h("p", { class: "codename" }, c.codename));
-      return panel(`De kluis van ${c.owner}`,
+      return panel("De kluis",
+        h("button", { type: "button", click: () => { card = null; message = null; render(); document.querySelector("#account")?.scrollIntoView(); } }, "Bekijk mijn account"),
+        h("h3", {}, "Of breek in bij"),
+        !c.active ? h("p", {}, "Inbreken kan alleen tijdens een ronde.")
+          : c.accounts.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
+          : h("div", { class: "answers" }, ...c.accounts.map((a) =>
+            h("button", { type: "button", class: "quiet", click: () => void call("account", { code: cardCode, target: a.id }) }, a.name))));
+    case "account": {
+      const back = h("button", { type: "button", class: "quiet", click: () => void call("scan", { code: cardCode }) }, "Terug naar de kluis");
+      if (c.codename) return panel(`Het account van ${c.owner}`, h("p", {}, "Codenaam deze ronde:"), h("p", { class: "codename" }, c.codename), back);
+      return panel(`Het account van ${c.owner}`,
         ...(c.blockedUntil ? [wait(c.blockedUntil)] : [
           h("p", {}, c.question),
           h("p", { class: "small" }, "Een fout antwoord verraadt je. Weet je het niet, loop dan rustig weg."),
           h("div", { class: "answers" }, ...c.options.map((answer) =>
-            h("button", { type: "button", class: "quiet", click: () => void call("vault", { code: cardCode, answer }) }, answer))),
+            h("button", { type: "button", class: "quiet", click: () => void call("vault", { code: cardCode, target: c.id, answer }) }, answer))),
         ]),
-        c.canPick && h("button", { type: "button", click: () => void call("vault", { code: cardCode, picklock: true }) }, "Gebruik je loper"));
+        c.canPick && h("button", { type: "button", click: () => void call("vault", { code: cardCode, target: c.id, picklock: true }) }, "Gebruik je loper"),
+        back);
+    }
     case "secret": return panel(c.first ? "Geheime kaart gevonden" : "Geheime kaart", h("p", {}, c.found));
   }
 }
@@ -127,7 +185,7 @@ function missionPanel(m: MissionView): HTMLElement {
   } else if (m.type === "intercept") {
     body.push(
       h("p", {}, h("strong", {}, m.contactName ?? ""), " geeft vanavond informatie door. Achterhaal de codenaam, spreek diegene ermee aan en scan als eerste de pas."),
-      h("p", { class: "small" }, "De codenaam zit in de kluis, en misschien kent een andere gast hem ook."),
+      h("p", { class: "small" }, "Je vindt de codenaam door in de kluis in te breken op het account. Misschien kent een andere gast hem ook."),
       ...m.hints.map((t) => h("p", { class: "hint" }, t)),
       m.facts.length > 0 && factList(m.facts));
   } else {
@@ -167,11 +225,13 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     ];
   }
   return [
-    (!v.hasPass || !v.hasVault) && h("section", { class: "panel todo" }, h("h2", {}, "Pak je kaartjes"),
-      h("p", {}, "Scan bij de deur ",
-        !v.hasPass && !v.hasVault ? "een vrije pas en een vrije kluis" : !v.hasPass ? "nog een vrije pas" : "nog een vrije kluis", ".")),
+    nfcSupported() && (scanning
+      ? h("p", { class: "small" }, "Scannen staat aan. Hou een kaartje tegen je telefoon terwijl deze pagina open is.")
+      : h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan")),
+    !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
+      h("p", {}, "Scan bij de deur een vrije pas.")),
     status(v),
-    h("section", { class: "panel identity" },
+    h("section", { class: "panel identity", id: "account" },
       h("h2", {}, "Jouw geheime identiteit"),
       v.codename && h("p", { class: "codename" }, v.codename),
       factList(v.cover),
@@ -193,7 +253,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
 
 function render() {
   // Niet opnieuw tekenen als er niets veranderd is: scheelt springende knoppen
-  const state = JSON.stringify([me && { ...me, now: 0 }, card, message]);
+  const state = JSON.stringify([me && { ...me, now: 0 }, card, message, scanning]);
   if (state === shown) return;
   shown = state;
   $("#status").textContent = me && me.phase === "round" ? `Ronde ${me.round} van 3, tot ${clock(me.roundEndsAt)}` : "";
@@ -211,5 +271,6 @@ void call(cardCode ? "scan" : "me", cardCode ? { code: cardCode } : {}).then(() 
     void call("me").then(() => { message = problem; render(); });
   }
 });
+if (nfcSupported()) void nfcAllowed().then((yes) => { if (yes) void startScanning(false); });
 setInterval(() => void refresh(), 30_000);
 document.addEventListener("visibilitychange", () => void refresh());
