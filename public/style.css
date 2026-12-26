@@ -1,0 +1,75 @@
+:root {
+  --green: #14231f; --panel: #1e332d; --line: #3a544b; --paper: #f1ead8; --muted: #b3bfae;
+  --brass: #dfb253; --red: #f08a73; --ink: #17211d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--green); color: var(--paper);
+  font: 1.0625rem/1.5 system-ui, sans-serif; overflow-wrap: anywhere;
+}
+header { display: flex; justify-content: space-between; max-width: 34rem; margin: auto; padding: 1rem 1.25rem 0; color: var(--muted); }
+header b { color: var(--brass); }
+main { max-width: 34rem; margin: auto; padding: 1rem 1rem 4rem; display: grid; gap: 1rem; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1 { font: 700 clamp(2.2rem, 11vw, 3.4rem)/1.05 Georgia, serif; }
+h2 { font: 700 1.35rem/1.2 Georgia, serif; }
+h3 { font-size: 1rem; }
+.hero { padding: 2rem .25rem 1rem; display: grid; gap: 1rem; }
+.panel { background: var(--panel); border-radius: 10px; padding: 1.1rem; display: grid; gap: .8rem; align-content: start; }
+details.panel { display: block; }
+details > * + * { margin-top: .8rem; }
+summary { cursor: pointer; min-height: 1.6rem; }
+.small { font-size: .9rem; color: var(--muted); }
+
+/* Opdracht als papieren dossier */
+.mission, .scan { background: var(--paper); color: var(--ink); }
+.mission .small, .scan .small { color: #55605a; }
+.mission .hint, .scan .hint { border-color: #9a6c0c; }
+.codename { font: 700 clamp(1.8rem, 9vw, 2.5rem)/1.1 "Courier New", monospace; }
+.identity .codename { color: var(--brass); }
+.stamp { justify-self: start; border: 3px solid #1f6b48; color: #1f6b48; padding: .2rem .6rem; font-weight: 700; border-radius: 4px; transform: rotate(-2deg); }
+.hint { border: 1px solid var(--brass); border-radius: 6px; padding: .6rem .8rem; }
+.todo { border: 1px solid var(--brass); }
+.message { background: var(--brass); color: var(--ink); border-radius: 8px; padding: .8rem 1rem; font-weight: 600; }
+.message.bad { background: var(--red); }
+
+dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem 1rem; }
+dt { opacity: .75; }
+dd { font-weight: 600; }
+ul { padding-left: 1.1rem; }
+ul.log, ul.cards, ul.players, .ranking { list-style: none; padding: 0; display: grid; gap: .5rem; }
+time { color: var(--muted); }
+.ranking li { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+.reveal { border-top: 1px solid var(--line); padding-top: .6rem; }
+
+form { display: grid; gap: .8rem; }
+label { display: grid; gap: .3rem; font-size: .95rem; }
+input, select { font: inherit; width: 100%; min-height: 48px; padding: .5rem .8rem; border-radius: 8px; border: 1px solid #7d8d84; background: #fffdf6; color: var(--ink); }
+button { font: 600 1rem/1.2 system-ui, sans-serif; min-height: 48px; padding: .6rem 1rem; border-radius: 8px; border: 2px solid var(--brass); background: var(--brass); color: var(--ink); cursor: pointer; }
+.mission button, .scan button { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+button.quiet, .mission button.quiet, .scan button.quiet { background: transparent; color: inherit; border-color: currentColor; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.answers { display: grid; gap: .6rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
+
+/* Beheer */
+nav { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+nav button { background: transparent; color: var(--paper); }
+nav button[aria-pressed="true"] { background: var(--brass); color: var(--ink); }
+.inline { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; align-items: end; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.row .small { flex: 1; }
+.card-row { background: var(--panel); border-radius: 10px; padding: .8rem 1rem; display: grid; gap: .7rem; }
+.check { display: flex; align-items: center; gap: .6rem; }
+.check input { width: 24px; min-height: 24px; flex: none; }
+.link { font-size: .85rem; }
+a { color: var(--brass); }
+.players li { border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+dialog { width: min(26rem, calc(100% - 2rem)); border: 0; border-radius: 12px; padding: 1.5rem; background: var(--paper); color: var(--ink); }
+dialog[open] { display: grid; gap: 1rem; }
+dialog::backdrop { background: rgb(0 0 0 / .7); }
+dialog .small { color: #55605a; }
+.pulse { padding: 2rem 1rem; text-align: center; font-weight: 600; border: 2px dashed #9a6c0c; border-radius: 10px; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { border-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

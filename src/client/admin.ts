@@ -1,0 +1,228 @@
+import type { AdminView } from "../game/views";
+import { $, ApiError, clock, confirmButton, h, post } from "./dom";
+import { nfcSupported, readTags, writeUrl } from "./nfc";
+
+const TOKEN = "nfcworld.beheer";
+type CardRow = AdminView["cards"][number];
+const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart" } as const;
+const PHASE = { lobby: "Wacht op ronde 1", round: "Ronde bezig", break: "Pauze", finished: "Afgelopen" } as const;
+
+let view: AdminView | null = null;
+let error = "";
+let tab: "cards" | "game" = "cards";
+const token = () => localStorage.getItem(TOKEN);
+const cardName = (c: CardRow) => (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
+const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
+
+async function act(action: string, body: object = {}): Promise<boolean> {
+  try {
+    view = await post<AdminView>(`admin/${action}`, token(), body);
+    error = "";
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) { localStorage.removeItem(TOKEN); view = null; }
+    error = e instanceof Error ? e.message : String(e);
+  }
+  render();
+  return error === "";
+}
+
+// ---------- kaartjes schrijven ----------
+
+/** Schrijft de kaartjes één voor één; tussen twee kaartjes is altijd een tik nodig. */
+function writeCards(queue: CardRow[]) {
+  let index = 0;
+  let abort = new AbortController();
+  const dialog = $("#writer") as HTMLDialogElement;
+  dialog.onclose = () => abort.abort();
+
+  const show = (...children: (Node | string | null | false | undefined)[]) =>
+    dialog.replaceChildren(...children.filter((c): c is Node | string => !!c));
+  const button = (label: string, click: () => void, cls = "") => h("button", { type: "button", class: cls, click }, label);
+  const close = () => dialog.close();
+
+  const start = async (overwrite: boolean) => {
+    const card = queue[index]!;
+    abort = new AbortController();
+    const { signal } = abort;
+    show(
+      h("p", { class: "small" }, `Kaartje ${index + 1} van ${queue.length}`),
+      h("h2", {}, cardName(card)),
+      h("p", { class: "pulse" }, "Hou het kaartje tegen de achterkant van je telefoon"),
+      button("Stoppen", close, "quiet"));
+    try {
+      const result = await writeUrl(cardUrl(card), overwrite, signal);
+      if (result === "cancelled") return;
+      if (result === "occupied") {
+        return show(h("h2", {}, "Hier staat al iets op"),
+          h("p", {}, `Hou het kaartje weg van je telefoon. Is dit echt het kaartje dat ${cardName(card)} moet worden?`),
+          button("Ja, overschrijf het", () => void start(true)),
+          button("Nee, ik pak een ander", () => void start(false), "quiet"),
+          button("Stoppen", close, "quiet"));
+      }
+      const saved = await act("setWritten", { code: card.code, written: true });
+      index++;
+      const next = queue[index];
+      show(
+        h("h2", {}, "Gelukt"),
+        h("p", {}, "Leg het kaartje weg en schrijf erop: ", h("strong", {}, cardName(card))),
+        !saved && h("p", { class: "message bad" }, "Het vinkje is niet opgeslagen, maar het kaartje werkt wel."),
+        next && button(`Volgende: ${cardName(next)}`, () => void start(false)),
+        button(next ? "Later verder" : "Klaar", close, next ? "quiet" : ""));
+    } catch (e) {
+      show(h("h2", {}, "Dat lukte niet"), h("p", {}, e instanceof Error ? e.message : String(e)),
+        button("Opnieuw", () => void start(overwrite)), button("Stoppen", close, "quiet"));
+    }
+  };
+  dialog.showModal();
+  void start(false);
+}
+
+function checkCards() {
+  const abort = new AbortController();
+  const dialog = $("#writer") as HTMLDialogElement;
+  dialog.onclose = () => abort.abort();
+  const result = h("p", { class: "pulse" }, "Hou een kaartje tegen de achterkant van je telefoon");
+  dialog.replaceChildren(h("h2", {}, "Kaartje controleren"), result,
+    h("button", { type: "button", class: "quiet", click: () => dialog.close() }, "Klaar"));
+  dialog.showModal();
+  const say = (text: string) => { result.className = "hint"; result.textContent = text; };
+  readTags(abort.signal, (tag) => {
+    const found = view?.cards.find((c) => tag.url === cardUrl(c));
+    const oldAddress = view?.cards.find((c) => tag.url?.endsWith(`/k/${c.code}`));
+    if (found) say(`Dit is ${cardName(found)}. Hij werkt.`);
+    else if (oldAddress) say(`Dit is ${cardName(oldAddress)}, maar met een oud webadres. Schrijf hem opnieuw.`);
+    else if (tag.empty) say("Dit is een leeg NFC-kaartje. Het is te lezen en waarschijnlijk te beschrijven.");
+    else say(`Dit is een NFC-kaartje met iets anders erop${tag.url ? `: ${tag.url}` : "."}`);
+  }, () => say("Er is een kaartje, maar deze telefoon kan het niet lezen. Het type past waarschijnlijk niet."))
+    .catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
+}
+
+// ---------- pagina's ----------
+
+function login(): HTMLElement {
+  const input = h("input", { type: "password", required: true, autocomplete: "current-password" });
+  return h("form", {
+    class: "panel",
+    submit: async (e) => {
+      e.preventDefault();
+      try {
+        const r = await post<{ token: string }>("admin/login", null, { password: input.value });
+        localStorage.setItem(TOKEN, r.token);
+        await act("state");
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+        render();
+      }
+    },
+  }, h("h2", {}, "Beheer"), h("label", {}, "Wachtwoord", input), h("button", { type: "submit" }, "Log in"));
+}
+
+function numberInput(value: number, min: number, max: number) {
+  return h("input", { type: "number", value, min, max, required: true, inputmode: "numeric" });
+}
+
+function cardRow(c: CardRow): HTMLElement {
+  const supported = nfcSupported();
+  const place = h("input", { value: c.place, maxlength: "120", placeholder: "Bijv. waar de kou nooit weggaat" });
+  const content = h("select", {},
+    h("option", { value: "hint", selected: c.content === "hint" }, "Extra hint"),
+    h("option", { value: "picklock", selected: c.content === "picklock" }, "Loper"));
+  return h("li", { class: `card-row ${c.kind}` },
+    h("div", { class: "row" },
+      h("strong", {}, cardName(c)),
+      h("span", { class: "small" }, [c.owner ? `van ${c.owner}` : "", c.written ? "geschreven" : "nog leeg"].filter(Boolean).join(", ")),
+      supported && h("button", { type: "button", class: "small-button", click: () => writeCards([c]) }, c.written ? "Opnieuw" : "Schrijf")),
+    c.kind === "secret" && h("form", {
+      class: "secret-form",
+      submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value }); },
+    }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat ligt er", content),
+      h("button", { type: "submit", class: "quiet" }, "Bewaar")),
+    h("details", {}, h("summary", {}, "Link en meer"),
+      h("p", { class: "link" }, h("a", { href: cardUrl(c), target: "_blank" }, cardUrl(c))),
+      h("div", { class: "buttons" },
+        h("button", { type: "button", class: "quiet", click: (e) => {
+          const b = e.currentTarget as HTMLButtonElement;
+          navigator.clipboard.writeText(cardUrl(c)).then(() => { b.textContent = "Gekopieerd"; }, () => { b.textContent = "Kopiëren lukt niet"; });
+        } }, "Kopieer link"),
+        h("button", { type: "button", class: "quiet", click: () => void act("setWritten", { code: c.code, written: !c.written }) },
+          c.written ? "Markeer als leeg" : "Markeer als geschreven"),
+        confirmButton("Verwijder", "Zeker weten?", () => void act("deleteCard", { code: c.code })))));
+}
+
+function cardsTab(v: AdminView): (HTMLElement | false)[] {
+  const players = numberInput(5, 2, 60);
+  const empty = v.cards.filter((c) => !c.written);
+  return [
+    !nfcSupported() && h("p", { class: "message bad" },
+      "Deze browser kan geen kaartjes schrijven. Open deze pagina in Chrome op een Android-telefoon, via https. Je kunt ook elke link kopiëren en schrijven met NFC Tools."),
+    h("section", { class: "panel" },
+      h("h2", {}, v.cards.length === 0 ? "Maak je kaartjes" : `${v.cards.length} kaartjes, ${empty.length} nog leeg`),
+      nfcSupported() && h("div", { class: "buttons" },
+        empty.length > 0 && h("button", { type: "button", click: () => writeCards(empty) }, "Schrijf lege kaartjes"),
+        h("button", { type: "button", class: "quiet", click: checkCards }, "Controleer een kaartje")),
+      h("form", { class: "inline", submit: (e) => { e.preventDefault(); void act("createSet", { players: Number(players.value) }); } },
+        h("label", {}, "Aantal spelers", players),
+        h("button", { type: "submit", class: v.cards.length ? "quiet" : "" }, v.cards.length ? "Vul de set aan" : "Maak de set")),
+      v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
+    v.cards.length > 0 && h("ul", { class: "cards" }, ...v.cards.map(cardRow)),
+  ];
+}
+
+function gameTab(v: AdminView): (HTMLElement | false | null)[] {
+  const g = v.game;
+  const round = numberInput(g?.roundMinutes ?? 30, 1, 240);
+  const hint = numberInput(g?.hintMinutes ?? 10, 1, 240);
+  const newGame = () => { if (round.reportValidity() && hint.reportValidity()) void act("newGame", { roundMinutes: Number(round.value), hintMinutes: Number(hint.value) }); };
+  const running = g && g.phase !== "finished";
+  const next = g ? g.round + 1 : 1;
+  const secretsWithoutPlace = v.cards.filter((c) => c.kind === "secret" && !c.place).length;
+  return [
+    g && h("section", { class: "panel" },
+      h("h2", {}, PHASE[g.phase]),
+      g.phase === "round" && h("p", {}, `Ronde ${g.round} van 3 loopt tot ${clock(g.roundEndsAt)}.`),
+      running && secretsWithoutPlace > 0 && h("p", { class: "hint" }, "Vul bij de geheime kaarten eerst een raadsel in, anders deelt het spel geen zoekopdrachten uit."),
+      h("div", { class: "buttons" },
+        running && next <= 3 && (g.phase === "round"
+          ? confirmButton(`Start ronde ${next} nu al`, "Huidige ronde stoppen?", () => void act("startRound", { round: next }))
+          : h("button", { type: "button", click: () => void act("startRound", { round: next }) }, `Start ronde ${next}`)),
+        running && g.round > 0 && confirmButton("Sluit het spel af", "Zeker weten?", () => void act("finish")))),
+    g && h("section", { class: "panel" }, h("h2", {}, `${g.players.length} spelers`),
+      g.players.length === 0 && h("p", {}, "Laat iedereen de gamekaart scannen."),
+      h("ul", { class: "players" }, ...g.players.map((p) => h("li", {},
+        h("details", {},
+          h("summary", {}, h("strong", {}, p.name), ` ${p.score} pt`,
+            h("span", { class: "small" }, [!p.present && "afgemeld", !p.hasPass && "geen pas", !p.hasVault && "geen kluis"].filter(Boolean).map((t) => `, ${t}`).join(""))),
+          h("p", {}, "Herstelcode: ", h("strong", {}, p.recovery)),
+          h("label", { class: "check" },
+            h("input", { type: "checkbox", checked: p.knowsPlaces, change: (e) => void act("setKnowsPlaces", { id: p.id, value: (e.target as HTMLInputElement).checked }) }),
+            "Kent de verstopplekken, dus liever geen zoekopdracht"),
+          h("div", { class: "buttons" },
+            h("button", { type: "button", class: "quiet", click: () => void act("setPresent", { id: p.id, present: !p.present }) }, p.present ? "Meld af" : "Doet weer mee"),
+            confirmButton("Maak kaartjes vrij", "Afmelden en vrijgeven?", () => void act("releaseCards", { id: p.id })))))))),
+    h("section", { class: "panel" }, h("h2", {}, "Nieuw spel"),
+      h("div", { class: "inline" }, h("label", {}, "Minuten per ronde", round), h("label", {}, "Extra hint na", hint)),
+      g ? confirmButton("Begin een nieuw spel", "Alle spelers en punten wissen?", newGame)
+        : h("button", { type: "button", click: newGame }, "Begin het spel")),
+  ];
+}
+
+function render() {
+  const parts: (HTMLElement | false | null)[] = [];
+  if (error) parts.push(h("p", { class: "message bad", role: "status" }, error));
+  if (!view) parts.push(login());
+  else {
+    const tabButton = (id: typeof tab, label: string) =>
+      h("button", { type: "button", "aria-pressed": tab === id ? "true" : "false", click: () => { tab = id; render(); } }, label);
+    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel")));
+    parts.push(...(tab === "cards" ? cardsTab(view) : gameTab(view)));
+  }
+  $("#app").replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
+}
+
+if (token()) void act("state");
+else render();
+// Spelerslijst bijhouden, maar niet terwijl iemand iets open heeft of invult
+setInterval(() => {
+  const open = document.querySelector("#app details[open], dialog[open]") || document.activeElement?.matches("input, select");
+  if (view && tab === "game" && !document.hidden && !open) void act("state");
+}, 15_000);
