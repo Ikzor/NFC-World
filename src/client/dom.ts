@@ -20,6 +20,10 @@ export const $ = (selector: string): HTMLElement => {
   return el;
 };
 
+/** Ingevuld door build.mjs */
+declare const __VERSION__: string;
+export const showVersion = () => { $("#version").textContent = `Versie ${__VERSION__}`; };
+
 export const clock = (t: number) =>
   new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 

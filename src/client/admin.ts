@@ -1,5 +1,5 @@
 import type { AdminView } from "../game/views";
-import { $, ApiError, clock, confirmButton, h, post } from "./dom";
+import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { nfcSupported, readTags, writeUrl } from "./nfc";
 
 const TOKEN = "nfcworld.beheer";
@@ -219,6 +219,7 @@ function render() {
   $("#app").replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
 }
 
+showVersion();
 if (token()) void act("state");
 else render();
 // Spelerslijst bijhouden, maar niet terwijl iemand iets open heeft of invult

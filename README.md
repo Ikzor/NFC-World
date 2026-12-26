@@ -49,4 +49,6 @@ npm run typecheck
 | `src/server.ts` | API en opslag |
 | `src/client/` | Spelpagina, beheerpagina en NFC |
 
+Onderaan elke pagina staat de versie met de commit. Verhoog bij een wijziging `version` in `package.json`.
+
 Punten staan bovenaan `engine.ts`. Rondeduur en hinttijd kies je in de beheerpagina.

@@ -1,5 +1,5 @@
 import type { CardView, MeView, MissionView, PlayerResponse } from "../game/views";
-import { $, ApiError, clock, confirmButton, h, post } from "./dom";
+import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 
 const TOKEN = "nfcworld.speler";
@@ -210,6 +210,10 @@ function status(v: MeView): HTMLElement {
     h("p", {}, "Er zijn nog te weinig spelers met een pas. Je opdracht komt vanzelf."));
 }
 
+const scanControl = () => nfcSupported() && (scanning
+  ? h("p", { class: "small" }, "Scannen staat aan. Hou een kaartje tegen je telefoon terwijl deze pagina open is.")
+  : h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan"));
+
 function home(v: MeView): (HTMLElement | false | null)[] {
   const ranking = h("ol", { class: "ranking" }, ...v.standings.map((p) =>
     h("li", {}, h("span", {}, p.name + (p.present ? "" : " (weg)")), h("b", {}, String(p.score)))));
@@ -225,9 +229,6 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     ];
   }
   return [
-    nfcSupported() && (scanning
-      ? h("p", { class: "small" }, "Scannen staat aan. Hou een kaartje tegen je telefoon terwijl deze pagina open is.")
-      : h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan")),
     !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
     status(v),
@@ -258,12 +259,13 @@ function render() {
   shown = state;
   $("#status").textContent = me && me.phase === "round" ? `Ronde ${me.round} van 3, tot ${clock(me.roundEndsAt)}` : "";
   $("#score").textContent = me ? `${me.score} pt` : "";
-  const parts = me ? [card && cardPanel(card), ...home(me)] : welcome();
+  const parts = me ? [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "game" && scanControl()];
   $("#app").replaceChildren(
     ...(message ? [h("p", { class: message.bad ? "message bad" : "message", role: "status" }, message.text)] : []),
     ...parts.filter((p): p is HTMLElement => !!p));
 }
 
+showVersion();
 void call(cardCode ? "scan" : "me", cardCode ? { code: cardCode } : {}).then(() => {
   // Een onbekend kaartje mag je eigen pagina niet verbergen
   if (!me && token() && message?.bad) {
