@@ -1,8 +1,8 @@
 import type { CardView, MeView, MissionView, PlayerResponse } from "../game/views";
-import { $, ApiError, clock, confirmButton, h, post } from "./dom";
+import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
+import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 
-const TOKEN = "nfcworld.speler";
 const codeIn = (path: string) => path.match(/^\/k\/([a-z0-9]+)$/)?.[1] ?? null;
 let cardCode = codeIn(location.pathname);
 
@@ -25,6 +25,11 @@ async function call(action: string, body: object = {}, keepCard = false) {
     const r = await post<PlayerResponse>(action, token(), body);
     if (r.token) localStorage.setItem(TOKEN, r.token);
     me = r.me;
+    if (!me && loadKit()?.active) {
+      // Er is een nieuw spel begonnen; de testspelers bestaan niet meer
+      stopKit();
+      throw new Error("De testspelers horen bij een vorig spel. Start het testen opnieuw in beheer.");
+    }
     if (!keepCard) card = r.card;
     message = r.message ? { text: r.message, bad: false } : null;
   } catch (e) {
@@ -84,6 +89,7 @@ async function startScanning(byHand: boolean) {
 /** Stil verversen; laat een half ingevuld veld met rust. */
 async function refresh() {
   if (busy || document.hidden || !token() || !me) return;
+  if (document.activeElement?.matches("select")) return;
   if ([...document.querySelectorAll("input")].some((i) => i.value !== "")) return;
   busy = true;
   try {
@@ -210,6 +216,28 @@ function status(v: MeView): HTMLElement {
     h("p", {}, "Er zijn nog te weinig spelers met een pas. Je opdracht komt vanzelf."));
 }
 
+/** Balk om op één telefoon van speler te wisselen en kaartjes zonder kaartje te scannen */
+function testBar(): HTMLElement | false {
+  const kit = loadKit();
+  if (!kit) return false;
+  const who = h("select", {
+    change: () => { switchTo(who.value || null); history.replaceState(null, "", "/"); cardCode = null; card = null; me = null; void call("me"); },
+  }, h("option", { value: "", selected: !kit.active }, "Mijzelf"),
+    ...kit.players.map((p) => h("option", { value: p.name, selected: p.name === kit.active }, p.name)));
+  const what = h("select", {
+    change: () => { pendingScan = what.value; what.blur(); nextScan(); },
+  }, h("option", { value: "", selected: true, disabled: true }, "Kies een kaartje"),
+    ...kit.cards.map((c) => h("option", { value: c.code }, c.name)));
+  return h("section", { class: "test" },
+    h("label", {}, "Je speelt nu als", who),
+    h("label", {}, "Doe alsof je scant", what),
+    h("button", { type: "button", class: "quiet", click: () => { stopKit(); location.href = "/beheer"; } }, "Stop met testen"));
+}
+
+const scanControl = () => nfcSupported() && (scanning
+  ? h("p", { class: "small" }, "Scannen staat aan. Hou een kaartje tegen je telefoon terwijl deze pagina open is.")
+  : h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan"));
+
 function home(v: MeView): (HTMLElement | false | null)[] {
   const ranking = h("ol", { class: "ranking" }, ...v.standings.map((p) =>
     h("li", {}, h("span", {}, p.name + (p.present ? "" : " (weg)")), h("b", {}, String(p.score)))));
@@ -225,9 +253,6 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     ];
   }
   return [
-    nfcSupported() && (scanning
-      ? h("p", { class: "small" }, "Scannen staat aan. Hou een kaartje tegen je telefoon terwijl deze pagina open is.")
-      : h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan")),
     !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
     status(v),
@@ -253,17 +278,20 @@ function home(v: MeView): (HTMLElement | false | null)[] {
 
 function render() {
   // Niet opnieuw tekenen als er niets veranderd is: scheelt springende knoppen
-  const state = JSON.stringify([me && { ...me, now: 0 }, card, message, scanning]);
+  const state = JSON.stringify([me && { ...me, now: 0 }, card, message, scanning, loadKit()]);
   if (state === shown) return;
   shown = state;
   $("#status").textContent = me && me.phase === "round" ? `Ronde ${me.round} van 3, tot ${clock(me.roundEndsAt)}` : "";
   $("#score").textContent = me ? `${me.score} pt` : "";
-  const parts = me ? [card && cardPanel(card), ...home(me)] : welcome();
+  const parts = me ? [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "game" && scanControl()];
+  const bar = testBar();
   $("#app").replaceChildren(
+    ...(bar ? [bar] : []),
     ...(message ? [h("p", { class: message.bad ? "message bad" : "message", role: "status" }, message.text)] : []),
     ...parts.filter((p): p is HTMLElement => !!p));
 }
 
+showVersion();
 void call(cardCode ? "scan" : "me", cardCode ? { code: cardCode } : {}).then(() => {
   // Een onbekend kaartje mag je eigen pagina niet verbergen
   if (!me && token() && message?.bad) {

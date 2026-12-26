@@ -228,3 +228,18 @@ test("beheer ziet geen codenamen, zodat de beheerder kan meespelen", () => {
   const { w, ctx, contact } = duel();
   expect(JSON.stringify(admin.view(w, ctx))).not.toContain(contact.codenames[1]);
 });
+
+test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van testspelers", () => {
+  const ctx = seeded(1);
+  const w = emptyWorld();
+  admin.createSet(w, 5, ctx);
+  admin.newGame(w, 30, 10, ctx);
+  admin.addTesters(w, ctx);
+  admin.addTesters(w, ctx);
+  const me = addPlayer(w, w.cards.find((c) => c.kind === "game")!.code, "Ruben", ctx);
+  admin.startRound(w, 1, ctx);
+  expect(w.game!.players.map((p) => meView(w, p, ctx).hasPass)).toEqual(Array(5).fill(true));
+  const view = admin.view(w, ctx);
+  expect(view.testers).toHaveLength(4);
+  expect(JSON.stringify(view)).not.toContain(me.token);
+});

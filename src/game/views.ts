@@ -62,6 +62,8 @@ export interface PlayerResponse {
 
 export interface AdminView {
   now: number;
+  /** Alleen van testspelers krijgt de beheerder een sleutel */
+  testers: { name: string; token: string }[];
   cards: {
     code: string; kind: CardKind; number: number; written: boolean;
     place: string; content: SecretContent; owner: string | null;

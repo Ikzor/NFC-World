@@ -1,9 +1,10 @@
 {
   "name": "nfc-world",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/client/player.ts src/client/admin.ts --bundle --minify --target=es2022 --outdir=public/js",
+    "build": "node build.mjs",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",

@@ -32,6 +32,13 @@ Goed om te weten:
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
 
+## Testen met één telefoon
+
+1. Begin in `/beheer` onder **Spel** een spel en tik op **Test met één telefoon**.
+2. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** de gamekaart, en daarna een vrije pas.
+3. Start in `/beheer` ronde 1 en ga terug naar de spelpagina.
+4. Wissel bovenaan van speler. Scannen kan met echte kaartjes of met de keuzelijst.
+
 ## Ontwikkelen
 
 ```sh
@@ -48,5 +55,7 @@ npm run typecheck
 | `src/game/content.ts` | Codenamen en dekmantels |
 | `src/server.ts` | API en opslag |
 | `src/client/` | Spelpagina, beheerpagina en NFC |
+
+Onderaan elke pagina staat de versie met de commit. Verhoog bij een wijziging `version` in `package.json`.
 
 Punten staan bovenaan `engine.ts`. Rondeduur en hinttijd kies je in de beheerpagina.
