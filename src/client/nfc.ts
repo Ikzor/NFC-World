@@ -35,7 +35,15 @@ export async function writeUrl(url: string, overwrite: boolean, signal: AbortSig
 
 export interface TagInfo { serial: string; url: string | null; empty: boolean }
 
-/** Leest kaartjes tot het signaal stopt */
+export async function nfcAllowed(): Promise<boolean> {
+  try {
+    return (await navigator.permissions.query({ name: "nfc" as PermissionName })).state === "granted";
+  } catch {
+    return false;
+  }
+}
+
+/** Leest kaartjes tot het signaal stopt. Zolang dit loopt, opent Android geen nieuwe tab. */
 export async function readTags(signal: AbortSignal, onTag: (t: TagInfo) => void, onUnreadable: () => void) {
   const reader = new window.NDEFReader!();
   reader.addEventListener("reading", (e) => {

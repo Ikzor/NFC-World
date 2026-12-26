@@ -49,7 +49,7 @@ export interface Player {
   secretsSeen: string[];
   notes: string[];
   log: { at: number; text: string }[];
-  /** "ronde:spelerId" van gekraakte kluizen */
+  /** "ronde:spelerId" van gekraakte accounts */
   cracked: string[];
   vaultBlocks: Record<string, number>;
   passTries: Record<string, { count: number; until: number }>;
@@ -219,14 +219,11 @@ export function recover(w: WorldState, code: string): Player {
 export function claimCard(w: WorldState, player: Player, code: string): string {
   const game = needGame(w);
   const card = cardOf(w, code);
-  if (card.kind !== "pass" && card.kind !== "vault") throw new GameError("Dit kaartje kun je niet pakken.");
+  if (card.kind !== "pass") throw new GameError("Dit kaartje kun je niet pakken.");
   if (game.owners[code]) throw new GameError("Dit kaartje is al van iemand.");
-  if (owns(w, game, player.id, card.kind))
-    throw new GameError(card.kind === "pass" ? "Je hebt al een pas." : "Je hebt al een kluis.");
+  if (owns(w, game, player.id, "pass")) throw new GameError("Je hebt al een pas.");
   game.owners[code] = player.id;
-  return card.kind === "pass"
-    ? "Dit is nu jouw pas. Hou hem bij je."
-    : "Dit is nu jouw kluis. Zet je naam erop en leg hem zichtbaar neer.";
+  return "Dit is nu jouw pas. Hou hem bij je.";
 }
 
 export function setPresent(w: WorldState, player: Player, present: boolean, ctx: Ctx) {
@@ -421,34 +418,34 @@ function vaultQuestion(game: Game, owner: Player, ctx: Ctx) {
   return { fact, options };
 }
 
+/** Inbreken op het account van een ander. Elke kluiskaart geeft toegang tot dezelfde algemene kluis. */
 export function crackVault(
-  w: WorldState, player: Player, code: string, attempt: { answer: string } | "picklock", ctx: Ctx,
+  w: WorldState, player: Player, code: string, ownerId: string, attempt: { answer: string } | "picklock", ctx: Ctx,
 ): string {
   const game = needGame(w);
   needRound(game, ctx);
-  const ownerId = game.owners[code];
-  if (cardOf(w, code).kind !== "vault" || !ownerId) throw new GameError("Deze kluis is nog van niemand.");
-  if (ownerId === player.id) throw new GameError("Dit is je eigen kluis.");
+  if (cardOf(w, code).kind !== "vault") throw new GameError("Dit is niet de kluis.");
+  if (ownerId === player.id) throw new GameError("Dit is je eigen account.");
   const owner = byId(game, ownerId);
   const crackKey = key(game.round, ownerId);
-  if (player.cracked.includes(crackKey)) return "Deze kluis had je al gekraakt.";
+  if (player.cracked.includes(crackKey)) return "Dit account had je al gekraakt.";
 
   if (attempt === "picklock") {
     if (player.picklocks < 1) throw new GameError("Je hebt geen loper.");
     player.picklocks--;
   } else {
-    if ((player.vaultBlocks[ownerId] ?? 0) > ctx.now) throw new GameError("Deze kluis zit nog dicht voor jou.");
+    if ((player.vaultBlocks[ownerId] ?? 0) > ctx.now) throw new GameError("Dit account zit nog dicht voor jou.");
     const { fact, options } = vaultQuestion(game, owner, ctx);
     if (!options.includes(attempt.answer)) throw new GameError("Kies een van de antwoorden.");
     if (attempt.answer !== owner.cover[fact]) {
       player.vaultBlocks[ownerId] = ctx.now + VAULT_BLOCK;
       owner.score += POINTS.vaultAlarm;
-      addLog(owner, `Alarm! ${player.name} probeerde je kluis te kraken. Jij krijgt 1 punt.`, ctx);
-      return "Fout! De kluis blijft 15 minuten dicht voor jou, en de eigenaar weet dat jij het was.";
+      addLog(owner, `Alarm! ${player.name} probeerde in te breken op je account. Jij krijgt 1 punt.`, ctx);
+      return "Fout! Dit account blijft 15 minuten dicht voor jou, en de eigenaar weet dat jij het was.";
     }
   }
   player.cracked.push(crackKey);
-  addLog(owner, "Je kluis is gekraakt. Iemand kent nu je codenaam.", ctx);
+  addLog(owner, "Er is ingebroken op je account. Iemand kent nu je codenaam.", ctx);
   return "Gekraakt!";
 }
 
@@ -468,7 +465,7 @@ function openSecret(w: WorldState, game: Game, player: Player, card: Card, ctx: 
     player.secretsSeen.push(card.code);
     if (card.content === "picklock") {
       player.picklocks++;
-      parts.push("Je vindt een loper. Daarmee kraak je één kluis zonder de vraag te beantwoorden.");
+      parts.push("Je vindt een loper. Daarmee breek je in op één account zonder de vraag te beantwoorden.");
     } else if (m && !m.done && m.contactId) {
       m.bonusHints++;
       parts.push("Je vindt een extra hint. Hij staat bij je opdracht.");
@@ -500,24 +497,36 @@ export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): Car
     return { kind: "secret", found: text, first };
   }
 
+  if (card.kind === "vault")
+    return {
+      kind: "vault", active,
+      accounts: game.players.filter((p) => p.present && p.id !== player.id)
+        .map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+
   const ownerId = game.owners[code];
-  if (!ownerId)
-    return { kind: "unclaimed", card: card.kind, number: card.number, alreadyHasOne: owns(w, game, player.id, card.kind) };
-  if (ownerId === player.id) return { kind: card.kind === "pass" ? "ownPass" : "ownVault" };
+  if (!ownerId) return { kind: "unclaimed", number: card.number, alreadyHasOne: owns(w, game, player.id, "pass") };
+  if (ownerId === player.id) return { kind: "ownPass" };
+  return { kind: "pass", owner: byId(game, ownerId).name, active, blockedUntil: future(player.passTries[ownerId]?.until, ctx) };
+}
+
+const future = (t: number | undefined, ctx: Ctx) => (t && t > ctx.now ? t : null);
+
+/** Wat ziet deze speler als hij in de kluis het account van een ander kiest? */
+export function openAccount(w: WorldState, player: Player, code: string, ownerId: string, ctx: Ctx): CardView {
+  const game = needGame(w);
+  needRound(game, ctx);
+  if (cardOf(w, code).kind !== "vault") throw new GameError("Dit is niet de kluis.");
+  if (ownerId === player.id) throw new GameError("Dit is je eigen account.");
   const owner = byId(game, ownerId);
-  const future = (t: number | undefined) => (t && t > ctx.now ? t : null);
-
-  if (card.kind === "pass")
-    return { kind: "pass", owner: owner.name, active, blockedUntil: future(player.passTries[ownerId]?.until) };
-
   const cracked = player.cracked.includes(key(game.round, ownerId));
-  const q = active ? vaultQuestion(game, owner, ctx) : null;
+  const q = vaultQuestion(game, owner, ctx);
   return {
-    kind: "vault", owner: owner.name, active,
-    blockedUntil: future(player.vaultBlocks[ownerId]),
-    codename: active && cracked ? owner.codenames[game.round] ?? null : null,
-    question: q ? FACTS[q.fact].question(owner.name) : "",
-    options: q?.options ?? [],
+    kind: "account", id: owner.id, owner: owner.name,
+    blockedUntil: future(player.vaultBlocks[ownerId], ctx),
+    codename: cracked ? owner.codenames[game.round] ?? null : null,
+    question: FACTS[q.fact].question(owner.name),
+    options: q.options,
     canPick: player.picklocks > 0,
   };
 }
@@ -574,7 +583,6 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     codename: phase === "round" ? player.codenames[game.round] ?? null : null,
     cover: FACT_KEYS.map((f) => factView(player, f)),
     hasPass: owns(w, game, player.id, "pass"),
-    hasVault: owns(w, game, player.id, "vault"),
     picklocks: player.picklocks,
     mission: phase === "round" && mission ? missionView(w, game, mission, ctx) : null,
     known: phase !== "round" ? [] : game.players
@@ -607,7 +615,7 @@ export const admin = {
     if (!Number.isInteger(players) || players < 2 || players > MAX_PLAYERS)
       throw new GameError(`Kies 2 tot ${MAX_PLAYERS} spelers.`);
     const want: Record<CardKind, number> = {
-      game: 1, pass: players, vault: players, secret: Math.max(2, Math.round(players / 5)),
+      game: 1, pass: players, vault: Math.ceil(players / 20), secret: Math.max(2, Math.round(players / 5)),
     };
     for (const kind of Object.keys(want) as CardKind[])
       while (w.cards.filter((c) => c.kind === kind).length < want[kind]) addCard(w, kind, ctx);
@@ -615,7 +623,7 @@ export const admin = {
   addCard,
   deleteCard(w: WorldState, code: string) {
     const card = cardOf(w, code);
-    const inUse = w.game?.owners[code] || w.game?.missions.some((m) => m.secretCode === code && !m.done && m.round === w.game!.round);
+    const inUse = (card.kind === "pass" && w.game?.owners[code]) || w.game?.missions.some((m) => m.secretCode === code && !m.done && m.round === w.game!.round);
     if (inUse) throw new GameError("Dit kaartje is in gebruik in het huidige spel.");
     w.cards.splice(w.cards.indexOf(card), 1);
   },
@@ -654,7 +662,7 @@ export const admin = {
   setPresent(w: WorldState, id: string, present: boolean, ctx: Ctx) {
     setPresent(w, byId(needGame(w), id), present, ctx);
   },
-  /** Meldt een speler af en maakt pas en kluis vrij voor een ander */
+  /** Meldt een speler af en maakt de pas vrij voor een ander */
   releaseCards(w: WorldState, id: string, ctx: Ctx) {
     const game = needGame(w);
     const player = byId(game, id);
@@ -670,14 +678,15 @@ export const admin = {
     return {
       now: ctx.now,
       cards: w.cards.map((c) => ({
-        ...c, owner: g?.owners[c.code] ? byId(g, g.owners[c.code]!).name : null,
+        // Kluiskaarten uit een eerdere versie konden een eigenaar hebben; die telt niet meer
+        ...c, owner: c.kind === "pass" && g?.owners[c.code] ? byId(g, g.owners[c.code]!).name : null,
       })),
       game: g && {
         phase: phaseOf(g, ctx.now), round: g.round, roundEndsAt: g.roundEndsAt,
         roundMinutes: g.roundMinutes, hintMinutes: g.hintMinutes,
         players: g.players.map((p) => ({
           id: p.id, name: p.name, present: p.present, score: p.score, recovery: p.recovery,
-          hasPass: owns(w, g, p.id, "pass"), hasVault: owns(w, g, p.id, "vault"), knowsPlaces: p.knowsPlaces,
+          hasPass: owns(w, g, p.id, "pass"), knowsPlaces: p.knowsPlaces,
         })),
       },
     };

@@ -31,7 +31,6 @@ export interface MeView {
   codename: string | null;
   cover: { label: string; value: string }[];
   hasPass: boolean;
-  hasVault: boolean;
   picklocks: number;
   mission: MissionView | null;
   known: { name: string; codename: string }[];
@@ -43,14 +42,14 @@ export interface MeView {
 
 export type CardView =
   | { kind: "game" }
-  | { kind: "unclaimed"; card: "pass" | "vault"; number: number; alreadyHasOne: boolean }
+  | { kind: "unclaimed"; number: number; alreadyHasOne: boolean }
   | { kind: "ownPass" }
-  | { kind: "ownVault" }
   | { kind: "pass"; owner: string; active: boolean; blockedUntil: number | null }
   | {
-      kind: "vault"; owner: string; active: boolean; blockedUntil: number | null;
+      kind: "account"; id: string; owner: string; blockedUntil: number | null;
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
+  | { kind: "vault"; active: boolean; accounts: { id: string; name: string }[] }
   | { kind: "secret"; found: string; first: boolean };
 
 export interface PlayerResponse {
@@ -71,7 +70,7 @@ export interface AdminView {
     phase: Phase; round: number; roundEndsAt: number; roundMinutes: number; hintMinutes: number;
     players: {
       id: string; name: string; present: boolean; score: number; recovery: string;
-      hasPass: boolean; hasVault: boolean; knowsPlaces: boolean;
+      hasPass: boolean; knowsPlaces: boolean;
     }[];
   };
 }

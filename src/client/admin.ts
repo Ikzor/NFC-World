@@ -191,7 +191,7 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
       h("ul", { class: "players" }, ...g.players.map((p) => h("li", {},
         h("details", {},
           h("summary", {}, h("strong", {}, p.name), ` ${p.score} pt`,
-            h("span", { class: "small" }, [!p.present && "afgemeld", !p.hasPass && "geen pas", !p.hasVault && "geen kluis"].filter(Boolean).map((t) => `, ${t}`).join(""))),
+            h("span", { class: "small" }, [!p.present && "afgemeld", !p.hasPass && "geen pas"].filter(Boolean).map((t) => `, ${t}`).join(""))),
           h("p", {}, "Herstelcode: ", h("strong", {}, p.recovery)),
           h("label", { class: "check" },
             h("input", { type: "checkbox", checked: p.knowsPlaces, change: (e) => void act("setKnowsPlaces", { id: p.id, value: (e.target as HTMLInputElement).checked }) }),
