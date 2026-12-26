@@ -23,6 +23,11 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
+Leegmaken kan ook, onder **Kaartjes leegmaken**:
+
+- **Gooi inactieve kaartjes leeg** controleert elk kaartje dat je scant en wist het meteen als het niet meedoet. Loopt er een spel, dan doen alle kaartjes in de lijst mee, ook vrije passen. Kaartjes die je uit de lijst hebt verwijderd, zijn altijd inactief. Kaartjes met iets anders erop blijven staan.
+- **Maak één kaartje leeg** wist elk kaartje, na een bevestiging.
+
 Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.

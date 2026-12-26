@@ -1,7 +1,8 @@
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { startKit } from "./testkit";
-import { nfcSupported, readTags, writeUrl } from "./nfc";
+import { nfcSupported, readTags, wipeTag, writeUrl, type TagInfo } from "./nfc";
+import { judgeTag } from "./wipe";
 
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
@@ -105,6 +106,79 @@ function checkCards() {
     .catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
 }
 
+/** Automatisch: wist elk inactief kaartje meteen. Anders: één kaartje, na bevestiging. */
+async function wipeCards(automatic: boolean) {
+  // Eerst de laatste stand, zodat een net gestart spel meetelt
+  if (!(await act("state"))) return;
+  const abort = new AbortController();
+  const dialog = $("#writer") as HTMLDialogElement;
+  dialog.onclose = () => abort.abort();
+  const ask = "Hou een kaartje tegen de achterkant van je telefoon";
+  const result = h("p", { class: "pulse", role: "status" }, ask);
+  const extra = h("div", { class: "buttons" });
+  const counter = h("p", { class: "small" });
+  dialog.replaceChildren(
+    h("h2", {}, automatic ? "Inactieve kaartjes leeggooien" : "Eén kaartje leegmaken"),
+    result, extra, counter,
+    h("button", { type: "button", class: "quiet", click: () => dialog.close() }, "Klaar"));
+  dialog.showModal();
+  const say = (text: string, waiting = false) => { result.className = waiting ? "pulse" : "hint"; result.textContent = text; };
+
+  let busy = false;
+  let wiped = 0;
+  let last = { serial: "", at: 0 };
+  /** Het kaartje waarvoor op "Ja" is getikt */
+  let confirmed: TagInfo | null = null;
+  const same = (a: TagInfo, b: TagInfo) => a.serial === b.serial && a.url === b.url;
+
+  const wipe = async (tag: TagInfo, card: CardRow | null, name: string) => {
+    busy = true;
+    say(`${name} wordt leeggemaakt. Hou stil.`, true);
+    const ok = await wipeTag();
+    busy = false;
+    last = { serial: tag.serial, at: Date.now() };
+    if (!ok) return say(`${name} is niet leeggemaakt. Hou het kaartje iets langer stil en probeer het opnieuw.`);
+    confirmed = null;
+    wiped++;
+    counter.textContent = `${wiped} leeggemaakt`;
+    navigator.vibrate?.(60);
+    const saved = !card || (await act("setWritten", { code: card.code, written: false }));
+    say(`${name} is leeg.${saved ? "" : " Alleen het vinkje in de lijst is niet bijgewerkt."} Pak het volgende kaartje.`);
+  };
+
+  const onTag = (tag: TagInfo) => {
+    if (busy || !view || abort.signal.aborted) return;
+    const verdict = judgeTag(tag, view, location.origin);
+    // Hetzelfde kaartje dat nog tegen de telefoon ligt
+    if (verdict.kind === "empty" && tag.serial === last.serial && Date.now() - last.at < 5000) return;
+    extra.replaceChildren();
+    if (verdict.kind === "empty") return say("Dit kaartje is al leeg.");
+    const card = verdict.kind === "foreign" ? null : verdict.card;
+    const name = card ? cardName(card) : verdict.kind === "foreign" ? "Dit kaartje" : "Een oud kaartje";
+
+    if (automatic) {
+      if (verdict.kind === "active") return say(`${name} doet nog mee aan het spel en blijft zoals hij is.`);
+      if (verdict.kind === "foreign") return say("Hier staat iets op dat niet van dit spel is. Ik laat het staan.");
+      return void wipe(tag, card, name);
+    }
+    if (confirmed) {
+      if (same(confirmed, tag)) return void wipe(tag, card, name);
+      confirmed = null;
+    }
+    say(verdict.kind === "active" ? `Dit is ${name}. Hij doet nog mee aan het spel.`
+      : verdict.kind === "foreign" ? `Hier staat iets op dat niet van dit spel is${tag.url ? `: ${tag.url}` : "."}`
+      : card ? `Dit is ${name}.` : "Dit is een oud kaartje dat niet meer in je set zit.");
+    extra.replaceChildren(h("button", { type: "button", click: () => {
+      confirmed = tag;
+      extra.replaceChildren();
+      say("Hou hetzelfde kaartje nog een keer tegen je telefoon", true);
+    } }, "Ja, maak dit leeg"));
+  };
+
+  readTags(abort.signal, onTag, () => { if (!busy) say("Dit kaartje is niet te lezen."); })
+    .catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
+}
+
 // ---------- pagina's ----------
 
 function login(): HTMLElement {
@@ -172,6 +246,13 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
         h("label", {}, "Aantal spelers", players),
         h("button", { type: "submit", class: v.cards.length ? "quiet" : "" }, v.cards.length ? "Vul de set aan" : "Maak de set")),
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
+    nfcSupported() && h("section", { class: "panel" }, h("h2", {}, "Kaartjes leegmaken"),
+      h("p", { class: "small" }, v.game && v.game.phase !== "finished"
+        ? "Er loopt een spel. Alle kaartjes uit de lijst hieronder doen mee en blijven staan. Alleen kaartjes die je uit de lijst hebt verwijderd, worden leeggegooid."
+        : "Er loopt geen spel. Elk kaartje van dit spel dat je scant, wordt dus meteen leeggegooid."),
+      h("div", { class: "buttons" },
+        h("button", { type: "button", class: "quiet", click: () => void wipeCards(true) }, "Gooi inactieve kaartjes leeg"),
+        h("button", { type: "button", class: "quiet", click: () => void wipeCards(false) }, "Maak één kaartje leeg"))),
     v.cards.length > 0 && h("ul", { class: "cards" }, ...v.cards.map(cardRow)),
   ];
 }
