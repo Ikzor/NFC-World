@@ -14,5 +14,9 @@
   },
   "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "World" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["World"] }],
+  // Voor builds van een andere branch dan de productiebranch; die krijgen een eigen, lege database
+  "previews": {
+    "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "World" }] }
+  },
   "observability": { "enabled": true }
 }

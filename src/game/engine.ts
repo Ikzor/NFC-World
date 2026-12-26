@@ -15,6 +15,7 @@ const PASS_BLOCK = 5 * MINUTE;
 const PASS_TRIES = 3;
 const MAX_PLAYERS = 60;
 const MAX_CARDS = 200;
+const TESTERS = ["Test Anna", "Test Bram", "Test Chris", "Test Dewi"];
 const POINTS = { first: 3, late: 1, contact: 1, search: 2, vaultAlarm: 1 };
 
 export interface Ctx {
@@ -39,6 +40,8 @@ export interface Player {
   recovery: string;
   name: string;
   present: boolean;
+  /** Testspeler: de beheerder mag als deze speler spelen */
+  test?: boolean;
   /** Verstopte de geheime kaarten en krijgt daarom liever geen zoekopdracht */
   knowsPlaces: boolean;
   score: number;
@@ -669,6 +672,20 @@ export const admin = {
     setPresent(w, player, false, ctx);
     for (const [code, owner] of Object.entries(game.owners)) if (owner === id) delete game.owners[code];
   },
+  /** Vier testspelers met een pas, zodat één telefoon genoeg is om alles te proberen */
+  addTesters(w: WorldState, ctx: Ctx) {
+    needGame(w);
+    const gameCard = w.cards.find((c) => c.kind === "game");
+    if (!gameCard) throw new GameError("Maak eerst een set kaartjes.");
+    for (const name of TESTERS) {
+      const existing = w.game!.players.find((p) => p.name === name);
+      if (existing && !existing.test) throw new GameError(`Er doet al een gewone speler mee die ${name} heet.`);
+      const player = existing ?? join(w, gameCard.code, name, ctx);
+      player.test = true;
+      const free = w.cards.find((c) => c.kind === "pass" && !w.game!.owners[c.code]);
+      if (free && !owns(w, w.game!, player.id, "pass")) claimCard(w, player, free.code);
+    }
+  },
   setKnowsPlaces(w: WorldState, id: string, value: boolean) {
     byId(needGame(w), id).knowsPlaces = value;
   },
@@ -677,6 +694,7 @@ export const admin = {
     const g = w.game;
     return {
       now: ctx.now,
+      testers: g?.players.filter((p) => p.test).map((p) => ({ name: p.name, token: p.token })) ?? [],
       cards: w.cards.map((c) => ({
         // Kluiskaarten uit een eerdere versie konden een eigenaar hebben; die telt niet meer
         ...c, owner: c.kind === "pass" && g?.owners[c.code] ? byId(g, g.owners[c.code]!).name : null,

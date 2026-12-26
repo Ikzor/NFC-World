@@ -54,6 +54,9 @@ button.quiet, .mission button.quiet, .scan button.quiet { background: transparen
 .answers { display: grid; gap: .6rem; }
 .buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
 
+.test { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; border: 2px dashed var(--brass); border-radius: 10px; padding: .8rem; }
+.test button { grid-column: 1 / -1; }
+
 /* Beheer */
 nav { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 nav button { background: transparent; color: var(--paper); }

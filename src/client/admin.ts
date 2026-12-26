@@ -1,5 +1,6 @@
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
+import { startKit } from "./testkit";
 import { nfcSupported, readTags, writeUrl } from "./nfc";
 
 const TOKEN = "nfcworld.beheer";
@@ -24,6 +25,13 @@ async function act(action: string, body: object = {}): Promise<boolean> {
   }
   render();
   return error === "";
+}
+
+/** Testspelers klaarzetten en als jezelf naar de spelpagina */
+async function testAlone() {
+  if (!(await act("addTesters")) || !view) return;
+  startKit(view.testers, view.cards.map((c) => ({ code: c.code, name: cardName(c) + (c.owner ? ` van ${c.owner}` : "") })));
+  location.href = "/";
 }
 
 // ---------- kaartjes schrijven ----------
@@ -199,6 +207,10 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
           h("div", { class: "buttons" },
             h("button", { type: "button", class: "quiet", click: () => void act("setPresent", { id: p.id, present: !p.present }) }, p.present ? "Meld af" : "Doet weer mee"),
             confirmButton("Maak kaartjes vrij", "Afmelden en vrijgeven?", () => void act("releaseCards", { id: p.id })))))))),
+    !!running && h("section", { class: "panel" }, h("h2", {}, "Testen met één telefoon"),
+      h("p", {}, "Voegt vier testspelers toe. Op de spelpagina wissel je bovenaan van speler en kun je kaartjes ook zonder kaartje scannen."),
+      h("p", { class: "small" }, "Begin een nieuw spel voordat je met echte gasten speelt."),
+      h("button", { type: "button", class: "quiet", click: () => void testAlone() }, "Test met één telefoon")),
     h("section", { class: "panel" }, h("h2", {}, "Nieuw spel"),
       h("div", { class: "inline" }, h("label", {}, "Minuten per ronde", round), h("label", {}, "Extra hint na", hint)),
       g ? confirmButton("Begin een nieuw spel", "Alle spelers en punten wissen?", newGame)

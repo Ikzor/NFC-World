@@ -122,6 +122,7 @@ export class World extends DurableObject<Env> {
       case "finish": admin.finish(w); break;
       case "setPresent": admin.setPresent(w, str(b, "id"), b.present === true, ctx); break;
       case "releaseCards": admin.releaseCards(w, str(b, "id"), ctx); break;
+      case "addTesters": admin.addTesters(w, ctx); break;
       case "setKnowsPlaces": admin.setKnowsPlaces(w, str(b, "id"), b.value === true); break;
       default: throw new HttpError(404, "Onbekende actie.");
     }
