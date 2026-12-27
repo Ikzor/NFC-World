@@ -57,6 +57,9 @@ button.quiet, .mission button.quiet, .scan button.quiet { background: transparen
 .test { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; border: 2px dashed var(--brass); border-radius: 10px; padding: .8rem; }
 .test button { grid-column: 1 / -1; }
 
+.traces { display: grid; gap: .6rem; border-top: 1px solid #c9bfa5; padding-top: .8rem; }
+.scan time { color: #55605a; }
+
 /* Beheer */
 nav { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 nav button { background: transparent; color: var(--paper); }

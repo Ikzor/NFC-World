@@ -23,6 +23,11 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
+Leegmaken kan ook, onder **Kaartjes leegmaken**:
+
+- **Gooi inactieve kaartjes leeg** controleert elk kaartje dat je scant en wist het meteen als het niet meedoet. Loopt er een spel, dan doen alle kaartjes in de lijst mee, ook vrije passen. Kaartjes die je uit de lijst hebt verwijderd, zijn altijd inactief. Kaartjes met iets anders erop blijven staan.
+- **Maak één kaartje leeg** wist elk kaartje, na een bevestiging.
+
 Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
@@ -32,10 +37,32 @@ Goed om te weten:
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
 
+## Locaties, sporen en fiches
+
+Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen.
+
+Voor elke locatie en de kluis geldt:
+
+- Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers), en je komt er zelf bij.
+- Je spoor wissen kost 1 fiche. Iedereen begint met 2 fiches.
+
+| Locatie | Wat je er kunt doen |
+| --- | --- |
+| Bar | Voor 1 fiche een geheim kopen, of horen wie op een andere locatie was |
+| Roulettetafel | Eén keer per 15 minuten een gratis fiche, of 1 fiche inzetten op rood of zwart |
+| WC | Het laatste briefje lezen, en één keer per ronde zelf een briefje achterlaten |
+| Keuken | Voor 2 fiches een loper maken, één keer per ronde |
+| Tuin | Samen binnen 2 minuten scannen: allebei 1 fiche, één keer per ronde per duo |
+| Schuur | Eén keer per ronde een vermomming: je volgende spoor krijgt een valse codenaam |
+| Kapstok | Eén keer per ronde een aanwijzing over iemand |
+| Balkon | Zien waar het de laatste 30 minuten druk was |
+
+Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
+
 ## Testen met één telefoon
 
 1. Begin in `/beheer` onder **Spel** een spel en tik op **Test met één telefoon**.
-2. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** de gamekaart, en daarna een vrije pas.
+2. Voeg je later locaties toe, tik dan opnieuw op die knop. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** de gamekaart, en daarna een vrije pas.
 3. Start in `/beheer` ronde 1 en ga terug naar de spelpagina.
 4. Wissel bovenaan van speler. Scannen kan met echte kaartjes of met de keuzelijst.
 
@@ -52,7 +79,7 @@ npm run typecheck
 | Map | Inhoud |
 | --- | --- |
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
-| `src/game/content.ts` | Codenamen en dekmantels |
+| `src/game/content.ts` | Codenamen, dekmantels en locaties |
 | `src/server.ts` | API en opslag |
 | `src/client/` | Spelpagina, beheerpagina en NFC |
 

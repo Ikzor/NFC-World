@@ -3,7 +3,7 @@ interface NdefRecord { recordType: string; data?: DataView }
 interface NdefReadingEvent extends Event { serialNumber: string; message: { records: NdefRecord[] } }
 interface NdefReader extends EventTarget {
   scan(o: { signal: AbortSignal }): Promise<void>;
-  write(m: { records: { recordType: "url"; data: string }[] }, o: { overwrite: boolean; signal: AbortSignal }): Promise<void>;
+  write(m: { records: { recordType: "url" | "empty"; data?: string }[] }, o: { overwrite: boolean; signal: AbortSignal }): Promise<void>;
 }
 declare global {
   interface Window { NDEFReader?: new () => NdefReader }
@@ -30,6 +30,19 @@ export async function writeUrl(url: string, overwrite: boolean, signal: AbortSig
     if (name === "NotReadableError") throw new Error("NFC staat uit. Zet het aan bij de instellingen van je telefoon.");
     if (name === "NotSupportedError") throw new Error("Deze telefoon of dit kaartje werkt niet met NFC-schrijven.");
     throw new Error("Schrijven mislukte. Hou het kaartje stil tegen de achterkant en probeer het opnieuw.");
+  }
+}
+
+/**
+ * Maakt het kaartje leeg dat nu tegen de telefoon ligt. Stopt na twee seconden: anders zou Chrome
+ * blijven wachten en het volgende kaartje wissen, dat nog niet gecontroleerd is.
+ */
+export async function wipeTag(): Promise<boolean> {
+  try {
+    await new window.NDEFReader!().write({ records: [{ recordType: "empty" }] }, { overwrite: true, signal: AbortSignal.timeout(2000) });
+    return true;
+  } catch {
+    return false;
   }
 }
 

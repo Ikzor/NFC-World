@@ -1,18 +1,20 @@
+import { PLACE_ACTIONS, PLACES } from "../game/content";
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { startKit } from "./testkit";
-import { nfcSupported, readTags, writeUrl } from "./nfc";
+import { nfcSupported, readTags, wipeTag, writeUrl, type TagInfo } from "./nfc";
+import { judgeTag } from "./wipe";
 
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
-const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart" } as const;
+const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart", place: "Locatie" } as const;
 const PHASE = { lobby: "Wacht op ronde 1", round: "Ronde bezig", break: "Pauze", finished: "Afgelopen" } as const;
 
 let view: AdminView | null = null;
 let error = "";
 let tab: "cards" | "game" = "cards";
 const token = () => localStorage.getItem(TOKEN);
-const cardName = (c: CardRow) => (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
+const cardName = (c: CardRow) => c.kind === "place" ? c.name! : (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
 
 async function act(action: string, body: object = {}): Promise<boolean> {
@@ -105,6 +107,79 @@ function checkCards() {
     .catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
 }
 
+/** Automatisch: wist elk inactief kaartje meteen. Anders: één kaartje, na bevestiging. */
+async function wipeCards(automatic: boolean) {
+  // Eerst de laatste stand, zodat een net gestart spel meetelt
+  if (!(await act("state"))) return;
+  const abort = new AbortController();
+  const dialog = $("#writer") as HTMLDialogElement;
+  dialog.onclose = () => abort.abort();
+  const ask = "Hou een kaartje tegen de achterkant van je telefoon";
+  const result = h("p", { class: "pulse", role: "status" }, ask);
+  const extra = h("div", { class: "buttons" });
+  const counter = h("p", { class: "small" });
+  dialog.replaceChildren(
+    h("h2", {}, automatic ? "Inactieve kaartjes leeggooien" : "Eén kaartje leegmaken"),
+    result, extra, counter,
+    h("button", { type: "button", class: "quiet", click: () => dialog.close() }, "Klaar"));
+  dialog.showModal();
+  const say = (text: string, waiting = false) => { result.className = waiting ? "pulse" : "hint"; result.textContent = text; };
+
+  let busy = false;
+  let wiped = 0;
+  let last = { serial: "", at: 0 };
+  /** Het kaartje waarvoor op "Ja" is getikt */
+  let confirmed: TagInfo | null = null;
+  const same = (a: TagInfo, b: TagInfo) => a.serial === b.serial && a.url === b.url;
+
+  const wipe = async (tag: TagInfo, card: CardRow | null, name: string) => {
+    busy = true;
+    say(`${name} wordt leeggemaakt. Hou stil.`, true);
+    const ok = await wipeTag();
+    busy = false;
+    last = { serial: tag.serial, at: Date.now() };
+    if (!ok) return say(`${name} is niet leeggemaakt. Hou het kaartje iets langer stil en probeer het opnieuw.`);
+    confirmed = null;
+    wiped++;
+    counter.textContent = `${wiped} leeggemaakt`;
+    navigator.vibrate?.(60);
+    const saved = !card || (await act("setWritten", { code: card.code, written: false }));
+    say(`${name} is leeg.${saved ? "" : " Alleen het vinkje in de lijst is niet bijgewerkt."} Pak het volgende kaartje.`);
+  };
+
+  const onTag = (tag: TagInfo) => {
+    if (busy || !view || abort.signal.aborted) return;
+    const verdict = judgeTag(tag, view, location.origin);
+    // Hetzelfde kaartje dat nog tegen de telefoon ligt
+    if (verdict.kind === "empty" && tag.serial === last.serial && Date.now() - last.at < 5000) return;
+    extra.replaceChildren();
+    if (verdict.kind === "empty") return say("Dit kaartje is al leeg.");
+    const card = verdict.kind === "foreign" ? null : verdict.card;
+    const name = card ? cardName(card) : verdict.kind === "foreign" ? "Dit kaartje" : "Een oud kaartje";
+
+    if (automatic) {
+      if (verdict.kind === "active") return say(`${name} doet nog mee aan het spel en blijft zoals hij is.`);
+      if (verdict.kind === "foreign") return say("Hier staat iets op dat niet van dit spel is. Ik laat het staan.");
+      return void wipe(tag, card, name);
+    }
+    if (confirmed) {
+      if (same(confirmed, tag)) return void wipe(tag, card, name);
+      confirmed = null;
+    }
+    say(verdict.kind === "active" ? `Dit is ${name}. Hij doet nog mee aan het spel.`
+      : verdict.kind === "foreign" ? `Hier staat iets op dat niet van dit spel is${tag.url ? `: ${tag.url}` : "."}`
+      : card ? `Dit is ${name}.` : "Dit is een oud kaartje dat niet meer in je set zit.");
+    extra.replaceChildren(h("button", { type: "button", click: () => {
+      confirmed = tag;
+      extra.replaceChildren();
+      say("Hou hetzelfde kaartje nog een keer tegen je telefoon", true);
+    } }, "Ja, maak dit leeg"));
+  };
+
+  readTags(abort.signal, onTag, () => { if (!busy) say("Dit kaartje is niet te lezen."); })
+    .catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
+}
+
 // ---------- pagina's ----------
 
 function login(): HTMLElement {
@@ -129,6 +204,42 @@ function numberInput(value: number, min: number, max: number) {
   return h("input", { type: "number", value, min, max, required: true, inputmode: "numeric" });
 }
 
+function actionSelect(chosen?: string) {
+  return h("select", {}, ...PLACE_ACTIONS.map((a) => h("option", { value: a, selected: a === chosen }, PLACES[a].label)));
+}
+
+function placeForm(c: CardRow): HTMLElement {
+  const name = h("input", { value: c.name!, maxlength: "30", required: true });
+  const action = actionSelect(c.action);
+  const enabled = h("input", { type: "checkbox", checked: !!c.enabled });
+  return h("details", {}, h("summary", {}, c.enabled ? PLACES[c.action!].label : "Doet niet mee"),
+    h("form", { submit: (e) => {
+      e.preventDefault();
+      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked });
+    } },
+      h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
+      h("label", { class: "check" }, enabled, "Doet mee"),
+      h("button", { type: "submit", class: "quiet" }, "Bewaar")));
+}
+
+function placesPanel(v: AdminView): HTMLElement {
+  const places = v.cards.filter((c) => c.kind === "place");
+  const missing = PLACE_ACTIONS.filter((a) => !places.some((c) => c.action === a)).length;
+  const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De zolder" });
+  const action = actionSelect();
+  return h("section", { class: "panel" }, h("h2", {}, "Locaties"),
+    h("p", {}, places.length === 0
+      ? "Leg kaartjes op plekken in huis waar spelers informatie en fiches halen, en sporen achterlaten."
+      : `${places.filter((c) => c.enabled).length} van de ${places.length} locaties doen mee. Naam, soort en aan of uit kies je hieronder per locatie.`),
+    h("p", { class: "small" }, "Met 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen."),
+    missing > 0 && h("button", { type: "button", click: () => void act("addPlaces") },
+      places.length === 0 ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
+    h("details", {}, h("summary", {}, "Eigen locatie toevoegen"),
+      h("form", { submit: (e) => { e.preventDefault(); void act("addPlace", { name: name.value, action: action.value }); } },
+        h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
+        h("button", { type: "submit", class: "quiet" }, "Voeg toe"))));
+}
+
 function cardRow(c: CardRow): HTMLElement {
   const supported = nfcSupported();
   const place = h("input", { value: c.place, maxlength: "120", placeholder: "Bijv. waar de kou nooit weggaat" });
@@ -145,6 +256,7 @@ function cardRow(c: CardRow): HTMLElement {
       submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value }); },
     }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat ligt er", content),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")),
+    c.kind === "place" && placeForm(c),
     h("details", {}, h("summary", {}, "Link en meer"),
       h("p", { class: "link" }, h("a", { href: cardUrl(c), target: "_blank" }, cardUrl(c))),
       h("div", { class: "buttons" },
@@ -172,6 +284,14 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
         h("label", {}, "Aantal spelers", players),
         h("button", { type: "submit", class: v.cards.length ? "quiet" : "" }, v.cards.length ? "Vul de set aan" : "Maak de set")),
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
+    placesPanel(v),
+    nfcSupported() && h("section", { class: "panel" }, h("h2", {}, "Kaartjes leegmaken"),
+      h("p", { class: "small" }, v.game && v.game.phase !== "finished"
+        ? "Er loopt een spel. Alle kaartjes uit de lijst hieronder doen mee en blijven staan. Alleen kaartjes die je uit de lijst hebt verwijderd, worden leeggegooid."
+        : "Er loopt geen spel. Elk kaartje van dit spel dat je scant, wordt dus meteen leeggegooid."),
+      h("div", { class: "buttons" },
+        h("button", { type: "button", class: "quiet", click: () => void wipeCards(true) }, "Gooi inactieve kaartjes leeg"),
+        h("button", { type: "button", class: "quiet", click: () => void wipeCards(false) }, "Maak één kaartje leeg"))),
     v.cards.length > 0 && h("ul", { class: "cards" }, ...v.cards.map(cardRow)),
   ];
 }
