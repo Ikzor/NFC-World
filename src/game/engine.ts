@@ -222,6 +222,8 @@ const addLog = (p: Player, text: string, ctx: Ctx) => {
   p.log.length = Math.min(p.log.length, 30);
 };
 
+const presentCount = (game: Game) => game.players.filter((p) => p.present).length;
+
 const key = (round: number, playerId: string) => `${round}:${playerId}`;
 
 function newCodename(game: Game, ctx: Ctx): string {
@@ -343,7 +345,7 @@ function bestContact(game: Game, options: Player[], ctx: Ctx): Player {
 
 function candidatesFor(game: Game, hunterId: string, contact: Player, ctx: Ctx): string[] {
   const others = game.players.filter((p) => p.present && p.id !== hunterId && p.id !== contact.id);
-  const size = game.players.filter((p) => p.present).length >= 12 ? 5 : 3;
+  const size = presentCount(game) >= 12 ? 5 : 3;
   return shuffle([contact, ...shuffle(others, ctx).slice(0, size - 1)], ctx).map((p) => p.id);
 }
 
@@ -369,14 +371,14 @@ function sideMission(w: WorldState, game: Game, player: Player, ctx: Ctx): Missi
   if (secret && !player.knowsPlaces) add("search", { secretCode: secret.code });
   const places = traceable(w);
   const others = game.players.filter((p) => p.present && p.id !== player.id);
-  if (places.length > 0) {
-    if (others.length >= 2) add("word", { targetId: pick(others, ctx).id, word: pick(WORDS, ctx) });
+  if (places.length > 0 && others.length > 0) {
+    add("word", { targetId: pick(others, ctx).id, word: pick(WORDS, ctx) });
     if (others.length >= 3) add("toast", { word: pick(HEROES, ctx), toasts: {} });
-    if (others.length >= 4 && places.length >= 3)
+    if (places.length >= 3)
       add("regular", { places: shuffle(places, ctx).slice(0, 3).map((c) => c.code) });
     // Alleen iemand volgen die al ergens gezien is, anders is er geen antwoord
     const seen = others.filter((p) => lastSeen(w, game, p.id));
-    if (others.length >= 4 && seen.length > 0) add("shadow", { targetId: pick(seen, ctx).id });
+    if (seen.length > 0) add("shadow", { targetId: pick(seen, ctx).id });
   }
   if (options.length === 0 && secret) add("search", { secretCode: secret.code });
 
@@ -392,6 +394,8 @@ function finishMission(player: Player, m: Mission, points: number) {
 }
 
 function setContact(game: Game, m: Mission, contact: Player, ctx: Ctx) {
+  // Met zijn tweeën valt er niet te raden wie het is. De codenaam achterhalen blijft wel een klus.
+  if (m.type === "contact" && presentCount(game) < 3) m.type = "intercept";
   m.contactId = contact.id;
   m.candidates = m.type === "contact" ? candidatesFor(game, m.playerId, contact, ctx) : [];
 }
@@ -418,7 +422,7 @@ export function ensureMission(w: WorldState, game: Game, player: Player, ctx: Ct
   });
   // 2. Een nieuw contact, tot elk contact twee jagers kan hebben. Met locaties blijft er ruimte voor andere opdrachten.
   const contacts = new Set(active.map((m) => m.contactId)).size;
-  const present = game.players.filter((p) => p.present).length;
+  const present = presentCount(game);
   const maxContacts = openPlaces(w).length > 0 ? Math.max(1, Math.floor(present * 0.4)) : Math.floor(present / 2);
   const fresh = here.filter(isFree);
   // 3. Anders zoeken, en als dat niet kan toch een contact
@@ -692,7 +696,9 @@ const traceable = (w: WorldState): { code: string; name: string }[] => {
   return places.length > 0 && w.cards.some((c) => c.kind === "vault") ? [...places, { code: VAULT, name: "De kluis" }] : places;
 };
 const placeName = (w: WorldState, code: string) => traceable(w).find((c) => c.code === code)?.name ?? "een gesloten locatie";
-const listSize = (game: Game) => (game.players.filter((p) => p.present).length >= LARGE_GROUP ? 5 : 3);
+/** In een kleine groep korter, anders duwt niemand je ooit uit een lijst */
+const listSize = (game: Game) =>
+  presentCount(game) >= LARGE_GROUP ? 5 : Math.min(3, Math.max(1, presentCount(game) - 1));
 
 /** Bezoeken van deze ronde die een ander kan zien, nieuwste eerst */
 const tracesAt = (game: Game, code: string) =>
@@ -1107,7 +1113,7 @@ export const admin = {
     // Dubbel tikken mag geen ronde overslaan
     if (expectedRound !== game.round + 1) throw new GameError("Deze ronde is al gestart.");
     if (expectedRound > TOTAL_ROUNDS) throw new GameError("Alle rondes zijn geweest.");
-    if (game.players.filter((p) => p.present).length < 2) throw new GameError("Er zijn minstens 2 spelers nodig.");
+    if (presentCount(game) < 2) throw new GameError("Er zijn minstens 2 spelers nodig.");
     game.round = expectedRound;
     game.roundEndsAt = ctx.now + game.roundMinutes * MINUTE;
     for (const p of game.players) p.codenames[game.round] = newCodename(game, ctx);
@@ -1126,11 +1132,13 @@ export const admin = {
     for (const [code, owner] of Object.entries(game.owners)) if (owner === id) delete game.owners[code];
   },
   /** Vier testspelers met een pas, zodat één telefoon genoeg is om alles te proberen */
-  addTesters(w: WorldState, ctx: Ctx) {
+  addTesters(w: WorldState, count: number, ctx: Ctx) {
     needGame(w);
+    if (!Number.isInteger(count) || count < 1 || count > TESTERS.length)
+      throw new GameError(`Kies 1 tot ${TESTERS.length} testspelers.`);
     const gameCard = w.cards.find((c) => c.kind === "game");
     if (!gameCard) throw new GameError("Maak eerst een set kaartjes.");
-    for (const name of TESTERS) {
+    for (const name of TESTERS.slice(0, count)) {
       const existing = w.game!.players.find((p) => p.name === name);
       if (existing && !existing.test) throw new GameError(`Er doet al een gewone speler mee die ${name} heet.`);
       const player = existing ?? join(w, gameCard.code, name, ctx);

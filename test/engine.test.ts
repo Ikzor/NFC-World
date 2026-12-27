@@ -70,7 +70,7 @@ test("5 spelers: 2 keer contact, 2 keer onderscheppen, 1 keer zoeken, in elke ro
   }
 });
 
-test.each([2, 3, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke opdracht heeft een aanwezig contact met pas, nooit jezelf", (n) => {
+test.each([2, 3, 4, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke opdracht heeft een aanwezig contact met pas, nooit jezelf", (n) => {
   const problems: string[] = [];
   for (let seed = 0; seed < 60; seed++) {
     const { w, ctx, players, gameCard, game } = setup(n, seed, seed % 2 === 1);
@@ -103,6 +103,60 @@ test.each([2, 3, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke opdra
     if (new Set(all).size !== all.length) problems.push(`avond ${seed}: dubbele codenaam`);
   }
   expect(problems).toEqual([]);
+});
+
+describe("kleine groepen", () => {
+  test.each([[2, 6], [3, 7], [4, 8]])("%i spelers: %i kaartjes, iedereen heeft elke ronde een haalbare opdracht", (n, cards) => {
+    const problems: string[] = [];
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 200; seed++) {
+      const places = seed % 2 === 1;
+      const { w, ctx, players, game } = setup(n, seed, places);
+      if (w.cards.length !== cards + (places ? 8 : 0)) problems.push(`${w.cards.length} kaartjes`);
+      if (seed % 4 < 2) for (const c of w.cards) c.place = ""; // zonder raadsels
+      for (const round of [1, 2, 3]) {
+        admin.startRound(w, round, ctx);
+        for (const p of players) {
+          if (places) scan(w, p, w.cards.find((c) => c.kind === "place")!.code, ctx);
+          const m = meView(w, p, ctx).mission;
+          if (!m) { problems.push(`avond ${seed}, ronde ${round}: geen opdracht`); continue; }
+          seen.add(m.type);
+          if (m.type === "contact" && m.candidates!.length < 2) problems.push(`avond ${seed}: niets te raden`);
+          if (m.type === "toast" && n < 4) problems.push(`avond ${seed}: te weinig gasten om te proosten`);
+        }
+        ctx.now = game.roundEndsAt;
+      }
+    }
+    expect(problems).toEqual([]);
+    const types = ["contact", "intercept", "regular", "search", "shadow", "toast", "word"];
+    expect([...seen].sort()).toEqual(types.filter((t) => !(t === "contact" && n < 3) && !(t === "toast" && n < 4)));
+  });
+
+  test("2 spelers: de kluis geeft de codenaam, daarna de pas", () => {
+    const { w, ctx, players } = setup(2);
+    const [a, b] = players as [Player, Player];
+    admin.startRound(w, 1, ctx);
+    expect(meView(w, a, ctx).mission!.type).toBe("intercept");
+    const v = openAccount(w, a, vaultCode(w), b.id, ctx);
+    if (v.kind !== "account") throw new Error();
+    crackVault(w, a, vaultCode(w), b.id, { answer: v.options.find((o) => Object.values(b.cover).includes(o))! }, ctx);
+    answerPass(w, a, passOf(w, b), meView(w, a, ctx).known[0]!.codename, ctx);
+    expect([a.score, b.score]).toEqual([3, 1]);
+  });
+
+  test("2 spelers: de ander duwt je uit de bezoekerslijst", () => {
+    const { w, ctx, players, game } = setup(2, 1, true);
+    const [a, b] = players as [Player, Player];
+    admin.startRound(w, 1, ctx);
+    const [x, y, z] = w.cards.filter((c) => c.kind === "place").map((c) => c.code) as [string, string, string];
+    game.missions.push({ round: 1, playerId: a.id, type: "regular", contactId: null, candidates: [], secretCode: null,
+      assignedAt: ctx.now, bonusHints: 0, reportedGone: false, done: false, points: 0, places: [x, y, z] });
+    const go = (p: Player, code: string) => { ctx.now += 1000; scan(w, p, code, ctx); };
+    go(a, x); go(b, x); go(a, y); go(a, z);
+    expect(a.score).toBe(0);
+    go(a, x);
+    expect(a.score).toBe(2);
+  });
 });
 
 describe("pas scannen", () => {
@@ -238,8 +292,8 @@ test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van t
   const w = emptyWorld();
   admin.createSet(w, 5, ctx);
   admin.newGame(w, 30, 10, ctx);
-  admin.addTesters(w, ctx);
-  admin.addTesters(w, ctx);
+  admin.addTesters(w, 4, ctx);
+  admin.addTesters(w, 4, ctx);
   const me = addPlayer(w, w.cards.find((c) => c.kind === "game")!.code, "Ruben", ctx);
   admin.startRound(w, 1, ctx);
   expect(w.game!.players.map((p) => meView(w, p, ctx).hasPass)).toEqual(Array(5).fill(true));
