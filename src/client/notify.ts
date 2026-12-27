@@ -34,7 +34,7 @@ export async function subscribe(key: string): Promise<{ endpoint: string; p256dh
 export function notifyPanel(recovery: string, enable: () => void): HTMLElement | false {
   switch (notifyState()) {
     case "ask": return h("section", { class: "panel todo" }, h("h2", {}, "Blijf bereikbaar"),
-      h("p", {}, "De Dienst stuurt soms een geheim bericht naar je telefoon."),
+      h("p", {}, "Af en toe krijgt iedereen tegelijk een geheim bericht op de telefoon."),
       h("button", { type: "button", click: enable }, "Zet meldingen aan"));
     case "blocked": return h("p", { class: "small" },
       "Meldingen staan uit voor deze site. Zet ze aan bij de instellingen van je telefoon of browser. Berichten komen ook hier op de pagina.");

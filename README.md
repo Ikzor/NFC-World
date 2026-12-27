@@ -3,7 +3,7 @@
 Feestspel vol geheim agenten, voor een avond met NFC-kaartjes. Spelers scannen kaartjes met hun eigen telefoon en spelen in de browser. Er is geen app nodig.
 
 - **Spelers:** scan de gamekaart, of open `/`.
-- **Beheer:** open `/beheer`. Daar maak en schrijf je kaartjes en start je de rondes. Je ziet er geen codenamen, dus je kunt zelf meespelen.
+- **Beheer:** open `/beheer`. Daar maak en schrijf je kaartjes en stuur je iedereen een ping. Je ziet er geen codenamen, dus je kunt zelf meespelen.
 
 ## Online zetten (Cloudflare, gratis plan)
 
@@ -41,9 +41,9 @@ Goed om te weten:
 
 Spelen kan met 2 tot 60 spelers. Met 2 of 3 mensen is het een duel in plaats van een feest:
 
-- Met 2 spelers krijg je geen opdracht **Leg contact**, want er is maar één ander. Je breekt in om de codenaam van de ander te vinden.
+- Met 2 spelers krijg je geen missie **Leg contact**, want er is maar één ander. Je breekt in om de codenaam van de ander te vinden.
 - **Breng een toost uit** komt pas vanaf 4 spelers.
-- Maak locaties en vul raadsels in bij de geheime kaarten. Zonder die twee krijgt iedereen elke ronde bijna dezelfde opdracht.
+- Maak locaties en vul raadsels in bij de geheime kaarten. Zonder die twee is er na de eerste missieping weinig nieuws te doen.
 
 ## Locaties, sporen en fiches
 
@@ -58,18 +58,35 @@ Voor elke locatie en de kluis geldt:
 | --- | --- |
 | Bar | Voor 1 fiche een geheim kopen, of horen wie op een andere locatie was |
 | Roulettetafel | Eén keer per 15 minuten een gratis fiche, of 1 fiche inzetten op rood of zwart |
-| WC | Het laatste briefje lezen, en één keer per ronde zelf een briefje achterlaten |
-| Keuken | Voor 2 fiches een loper maken, één keer per ronde |
-| Tuin | Samen binnen 2 minuten scannen: allebei 1 fiche, één keer per ronde per duo |
-| Schuur | Eén keer per ronde een vermomming: je volgende spoor krijgt een valse codenaam |
-| Kapstok | Eén keer per ronde een aanwijzing over iemand |
+| WC | Het laatste briefje lezen, en één keer per halfuur zelf een briefje achterlaten |
+| Keuken | Voor 2 fiches een loper maken, één keer per halfuur |
+| Tuin | Samen binnen 2 minuten scannen: allebei 1 fiche, één keer per avond per duo |
+| Schuur | Eén keer per halfuur een vermomming: je volgende spoor krijgt een valse codenaam |
+| Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 
-## Berichten aan iedereen
+## Hoe een avond loopt
 
-In `/beheer` onder **Spel** staat **Bericht aan iedereen**. Je stuurt het meteen, of zet het klaar voor een vast tijdstip. Berichten die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.
+Er zijn geen rondes, geen punten en geen einde. Zodra je een spel begint, is alles te ontdekken. Iedereen houdt de hele avond dezelfde codenaam.
+
+Een missie blijft staan tot hij klaar is. Een gelukte missie geeft een fiche en een nieuwe aanwijzing. Wat iemand al vond voordat de missie kwam, telt meteen mee. Wie later komt, krijgt direct een missie als er al een missieping was.
+
+Wil je napraten, tik dan in `/beheer` op **Open de dossiers om na te praten**. Geplande pings vervallen dan. Scannen kan gewoon nog.
+
+## Het verhaal
+
+Het verhaal staat los van de code. In `/beheer` onder **Verhaal** vul je in wie de missies ondertekent, en alle vaste zinnen, vragen en woordenlijstjes. Dat kan op elk moment, ook midden op de avond.
+
+- Een nieuwe afzender geldt vanaf de volgende missie of het volgende bericht. Wat al ondertekend is, blijft zo.
+- Bij **Kaartjes** geef je elke geheime kaart en elke locatie een eigen tekst. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, zonder hint of loper.
+- Het verhaal blijft staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
+- Zet het verhaal niet in deze repository, want gasten kunnen meelezen zolang die openbaar is.
+
+## Ping iedereen
+
+In `/beheer` onder **Spel** staat **Ping iedereen**. Je stuurt een missie, een hint of een eigen bericht. Dat kan meteen of op een vast tijdstip, en je kunt het om de zoveel minuten laten terugkomen. Pings die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.
 
 Gasten doen dit één keer:
 
@@ -82,7 +99,7 @@ Wie geen meldingen aanzet, ziet het bericht op de spelpagina. Een telefoon op st
 
 1. Begin in `/beheer` onder **Spel** een spel en tik op **Test met één telefoon**.
 2. Voeg je later locaties toe, tik dan opnieuw op die knop. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** de gamekaart, en daarna een vrije pas.
-3. Start in `/beheer` ronde 1 en ga terug naar de spelpagina.
+3. Stuur in `/beheer` een missie naar iedereen en ga terug naar de spelpagina.
 4. Wissel bovenaan van speler. Scannen kan met echte kaartjes of met de keuzelijst.
 
 ## Ontwikkelen
@@ -105,4 +122,4 @@ npm run typecheck
 
 Onderaan elke pagina staat de versie met de commit. Verhoog bij een wijziging `version` in `package.json`.
 
-Punten staan bovenaan `engine.ts`. Rondeduur en hinttijd kies je in de beheerpagina.
+Wachttijden staan bovenaan `engine.ts` en in `content.ts`. Na hoeveel minuten een missie een extra hint geeft, kies je in de beheerpagina.

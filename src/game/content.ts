@@ -48,63 +48,87 @@ export const PLACES: Record<PlaceAction, {
   /** Knoptekst van de gewone actie; null als kijken genoeg is of de locatie eigen knoppen heeft */
   button: string | null;
   cost: number;
-  perRound: number | null;
+  /** Zoveel minuten wachten tussen twee keer; 0 is onbeperkt */
+  wait: number;
 }> = {
   bar: {
-    name: "De bar", label: "Geheim kopen", button: "Koop een geheim", cost: 1, perRound: null,
+    name: "De bar", label: "Geheim kopen", button: "Koop een geheim", cost: 1, wait: 0,
     text: "De barman hoort alles en onthoudt alleen wat geld oplevert.",
   },
   roulette: {
-    name: "De roulettetafel", label: "Fiches winnen", button: null, cost: 1, perRound: null,
+    name: "De roulettetafel", label: "Fiches winnen", button: null, cost: 1, wait: 0,
     text: "Eén keer per kwartier pak je een gratis fiche, of zet je er een in. Win je, dan krijg je er 2 terug.",
   },
   mailbox: {
-    name: "De WC", label: "Anonieme briefjes", button: null, cost: 0, perRound: 1,
+    name: "De WC", label: "Anonieme briefjes", button: null, cost: 0, wait: 30,
     text: "Hier zit een geheime brievenbus. Niemand ziet wie het briefje schreef.",
   },
   lab: {
-    name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, perRound: 1,
+    name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, wait: 30,
     text: "Tussen de pannen staat een laboratorium. Met een loper breek je in bij de kluis zonder vraag.",
   },
   meeting: {
-    name: "De tuin", label: "Samen een fiche verdienen", button: null, cost: 0, perRound: null,
-    text: "Ontmoetingsplek. Scan hier binnen 2 minuten met een ander, dan krijgen jullie allebei een fiche. Eén keer per ronde met dezelfde persoon.",
+    name: "De tuin", label: "Samen een fiche verdienen", button: null, cost: 0, wait: 0,
+    text: "Ontmoetingsplek. Scan hier binnen 2 minuten met een ander, dan krijgen jullie allebei een fiche. Eén keer per avond met dezelfde persoon.",
   },
   stock: {
-    name: "De schuur", label: "Vermomming halen", button: "Pak een vermomming", cost: 0, perRound: 1,
-    text: "Tussen de tuinstoelen ligt per ronde één vermomming klaar. Bij je volgende bezoek ergens anders laat je dan vanzelf een valse codenaam achter.",
+    name: "De schuur", label: "Vermomming halen", button: "Pak een vermomming", cost: 0, wait: 30,
+    text: "Tussen de tuinstoelen ligt elk halfuur een vermomming klaar. Bij je volgende bezoek ergens anders laat je dan vanzelf een valse codenaam achter.",
   },
   coats: {
-    name: "De kapstok", label: "Feit over een ander", button: "Zoek een aanwijzing", cost: 0, perRound: 1,
+    name: "De kapstok", label: "Feit over een ander", button: "Zoek een aanwijzing", cost: 0, wait: 30,
     text: "Agenten laten altijd iets slingeren. De echte jaszakken blijven dicht, dit gaat via je telefoon.",
   },
   balcony: {
-    name: "Het balkon", label: "Afluisteren waar het druk is", button: null, cost: 0, perRound: null,
+    name: "Het balkon", label: "Afluisteren waar het druk is", button: null, cost: 0, wait: 0,
     text: "Van hieruit hoor je waar het druk is. Dit telt de bezoekers van het laatste halfuur.",
   },
 };
 export const PLACE_ACTIONS = Object.keys(PLACES) as PlaceAction[];
 
-/** Vaste zinnen voor de brievenbus, zodat het voor iedereen leuk blijft. {n} wordt een naam. */
-export const LETTERS = [
-  "Vertrouw {n} niet.",
-  "{n} weet meer dan goed voor je is.",
-  "{n} zocht net naar jou.",
-  "Vraag {n} eens naar Lissabon.",
-  "{n} is onschuldig. Waarschijnlijk.",
-  "Let op de glimlach van {n}.",
-  "Geloof alles wat {n} zegt. Of juist niet.",
-  "{n} heeft hier net iets verstopt.",
-];
-
-/** Woorden voor de opdracht Wachtwoord */
-export const WORDS = [
-  "pinguïn", "augurk", "trombone", "camping", "tandarts", "kameel", "vulkaan", "stofzuiger",
-  "bowlingbaan", "flamingo", "zwembad", "paraplu", "rotonde", "accordeon",
-];
-
-/** Verzonnen helden voor de opdracht Proost */
-export const HEROES = [
-  "kolonel Karnemelk", "tante Truus de Onverschrokken", "kapitein Kruimel", "ridder Rookworst",
-  "professor Pantoffel", "gravin van Gangpad",
-];
+/**
+ * Alle teksten van het verhaal. Dit zijn alleen de beginwaarden: de beheerder past ze aan in /beheer,
+ * zodat het verhaal kan wisselen zonder codewijziging. {naam} wordt een naam. Bij `lines` is elke regel een keuze.
+ */
+export const TEXTS = {
+  sender: { label: "Wie stuurt de missies en berichten", value: "de Dienst" },
+  title: { label: "Titel op de startpagina", value: "Vertrouw niemand." },
+  intro: { label: "Welkom bij het aanmelden", value: "Je bent zojuist gerekruteerd. Onder welke naam kent men je hier?" },
+  mission: { label: "Melding bij een missie voor iedereen", value: "Er is een nieuwe missie voor u. Open uw dossier." },
+  hint: { label: "Melding bij een hint voor iedereen", value: "U weet nu iets meer. Open uw dossier." },
+  quiet: {
+    label: "Als er geen missie wacht",
+    value: "Er wacht nu geen missie op je. Dat hoeft ook niet. Scan wat je tegenkomt, praat met iemand die je niet vertrouwt, en onthoud wat niet klopt.",
+  },
+  known: { label: "Als iemand de missie al had gedaan", value: "Dat wist u al. Indrukwekkend." },
+  envelope: { label: "In de lege envelop, als een ander eerder was", value: "Groeten van {naam}." },
+  talk: {
+    label: "Vragen bij het napraten, één per regel", lines: true,
+    value: "Wat is het raarste wat je hebt ontdekt?\nWat snap je nog steeds niet?\nWie vertrouwde je ten onrechte?",
+  },
+  end: { label: "Laatste zin bij het napraten", value: "Er was meer." },
+  letters: {
+    label: "Zinnen voor de anonieme briefjes, één per regel", lines: true,
+    value: [
+      "Vertrouw {naam} niet.", "{naam} weet meer dan goed voor je is.", "{naam} zocht net naar jou.",
+      "Vraag {naam} eens naar Lissabon.", "{naam} is onschuldig. Waarschijnlijk.", "Let op de glimlach van {naam}.",
+      "Geloof alles wat {naam} zegt. Of juist niet.", "{naam} heeft hier net iets verstopt.",
+    ].join("\n"),
+  },
+  words: {
+    label: "Woorden om iemand te laten zeggen, één per regel", lines: true,
+    value: [
+      "pinguïn", "augurk", "trombone", "camping", "tandarts", "kameel", "vulkaan", "stofzuiger",
+      "bowlingbaan", "flamingo", "zwembad", "paraplu", "rotonde", "accordeon",
+    ].join("\n"),
+  },
+  heroes: {
+    label: "Helden om op te proosten, één per regel", lines: true,
+    value: [
+      "kolonel Karnemelk", "tante Truus de Onverschrokken", "kapitein Kruimel", "ridder Rookworst",
+      "professor Pantoffel", "gravin van Gangpad",
+    ].join("\n"),
+  },
+} satisfies Record<string, { label: string; value: string; lines?: true }>;
+export type TextKey = keyof typeof TEXTS;
+export const TEXT_KEYS = Object.keys(TEXTS) as TextKey[];

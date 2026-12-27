@@ -1,11 +1,11 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
-import type { PlaceAction } from "./content";
-import type { CardKind, MissionType, Phase, SecretContent } from "./engine";
+import type { PlaceAction, TextKey } from "./content";
+import type { CardKind, MissionType, PingKind, SecretContent } from "./engine";
 
 export interface MissionView {
+  id: string;
   type: MissionType;
-  done: boolean;
-  points: number;
+  from: string | null;
   /** Alleen bij contact leggen */
   codename?: string;
   candidates?: string[];
@@ -21,21 +21,17 @@ export interface MissionView {
   /** Wachtwoord: het woord. Proost: de held */
   word?: string;
   claimed?: boolean;
-  rivalWasFirst: boolean;
   canReportGone: boolean;
   nextHintAt: number | null;
 }
 
 export interface MeView {
-  now: number;
-  phase: Phase;
-  round: number;
-  roundEndsAt: number;
+  /** Tijd om na te praten */
+  talk: boolean;
   name: string;
   present: boolean;
-  score: number;
   recovery: string;
-  codename: string | null;
+  codename: string;
   cover: { label: string; value: string }[];
   hasPass: boolean;
   picklocks: number;
@@ -44,14 +40,15 @@ export interface MeView {
   confirm: { id: string; name: string; word: string }[];
   /** null als er geen locaties zijn */
   chips: number | null;
-  mission: MissionView | null;
+  /** Openstaande missies, nieuwste eerst */
+  missions: MissionView[];
+  finished: { type: MissionType; note: string | null }[];
   known: { name: string; codename: string }[];
   /** Berichten aan iedereen, nieuwste eerst */
-  pings: { id: string; at: number; text: string }[];
+  pings: { id: string; at: number; text: string; from: string | null }[];
   notes: string[];
   log: { at: number; text: string }[];
-  standings: { name: string; score: number; present: boolean }[];
-  results: { name: string; score: number; codenames: string[]; cover: string[] }[] | null;
+  guests: string[];
 }
 
 export type Trace = "visible" | "wiped" | "disguised";
@@ -62,24 +59,24 @@ export type CardView =
   | { kind: "game" }
   | { kind: "unclaimed"; number: number; alreadyHasOne: boolean }
   | { kind: "ownPass" }
-  | { kind: "pass"; owner: string; active: boolean; blockedUntil: number | null }
+  | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; toast: string | null }
   | {
       kind: "account"; id: string; owner: string; blockedUntil: number | null;
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
-  | { kind: "vault"; active: boolean; accounts: { id: string; name: string }[]; visitors: Visitor[]; trace: Trace | null }
-  | { kind: "toast"; owner: string; left: number; points: number }
+  | { kind: "vault"; accounts: { id: string; name: string }[]; visitors: Visitor[]; trace: Trace | null }
+  | { kind: "toast"; owner: string; left: number }
   | {
-      kind: "place"; name: string; action: PlaceAction; text: string; notices: string[]; active: boolean;
+      kind: "place"; name: string; action: PlaceAction; text: string; sentences: string[]; notices: string[]; active: boolean;
       visitors: Visitor[];
       trace: Trace | null;
-      button: string | null; cost: number; usesLeft: number | null; chipAt: number | null;
+      button: string | null; cost: number; againAt: number | null; chipAt: number | null;
       letter: string | null;
       people: { id: string; name: string }[];
       elsewhere: { code: string; name: string }[];
       busy: { name: string; count: number }[];
     }
-  | { kind: "secret"; found: string; first: boolean };
+  | { kind: "secret"; story: string | null; found: string; first: boolean };
 
 export interface PlayerResponse {
   me: MeView | null;
@@ -87,23 +84,25 @@ export interface PlayerResponse {
   message: string | null;
   /** Openbare sleutel waarmee de browser zich voor meldingen aanmeldt */
   pushKey: string;
+  texts: { sender: string; title: string; intro: string; quiet: string; talk: string[]; end: string };
   /** Alleen direct na aanmelden of herstellen */
   token?: string;
 }
 
 export interface AdminView {
   now: number;
+  texts: Record<TextKey, string>;
   /** Alleen van testspelers krijgt de beheerder een sleutel */
   testers: { name: string; token: string }[];
   cards: {
     code: string; kind: CardKind; number: number; written: boolean;
-    place: string; content: SecretContent; name?: string; action?: PlaceAction; enabled?: boolean; owner: string | null;
+    place: string; content: SecretContent; name?: string; action?: PlaceAction; enabled?: boolean; story?: string; owner: string | null;
   }[];
   game: null | {
-    phase: Phase; round: number; roundEndsAt: number; roundMinutes: number; hintMinutes: number;
-    pings: { id: string; at: number; text: string; sent: boolean; reached: number; failed: number; waiting: number }[];
+    talk: boolean; wave: number; hintMinutes: number;
+    pings: { id: string; kind: PingKind; repeat: { minutes: number; left: number } | null; at: number; text: string; sent: boolean; reached: number; failed: number; waiting: number }[];
     players: {
-      id: string; name: string; present: boolean; score: number; recovery: string;
+      id: string; name: string; present: boolean; recovery: string;
       reachable: boolean; hasPass: boolean; knowsPlaces: boolean;
     }[];
   };

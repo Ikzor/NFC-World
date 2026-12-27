@@ -1,4 +1,4 @@
-import { PLACE_ACTIONS, PLACES } from "../game/content";
+import { PLACE_ACTIONS, PLACES, TEXT_KEYS, TEXTS, type TextKey } from "../game/content";
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { startKit } from "./testkit";
@@ -8,11 +8,10 @@ import { judgeTag } from "./wipe";
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
 const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart", place: "Locatie" } as const;
-const PHASE = { lobby: "Wacht op ronde 1", round: "Ronde bezig", break: "Pauze", finished: "Afgelopen" } as const;
 
 let view: AdminView | null = null;
 let error = "";
-let tab: "cards" | "game" = "cards";
+let tab: "cards" | "game" | "story" = "cards";
 const token = () => localStorage.getItem(TOKEN);
 const cardName = (c: CardRow) => c.kind === "place" ? c.name! : (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
@@ -212,12 +211,15 @@ function placeForm(c: CardRow): HTMLElement {
   const name = h("input", { value: c.name!, maxlength: "30", required: true });
   const action = actionSelect(c.action);
   const enabled = h("input", { type: "checkbox", checked: !!c.enabled });
+  const story = h("textarea", { rows: "3", maxlength: "500", placeholder: PLACES[c.action!].text });
+  story.value = c.story ?? "";
   return h("details", {}, h("summary", {}, c.enabled ? PLACES[c.action!].label : "Doet niet mee"),
     h("form", { submit: (e) => {
       e.preventDefault();
-      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked });
+      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked, story: story.value });
     } },
       h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
+      h("label", {}, "Eigen omschrijving", story),
       h("label", { class: "check" }, enabled, "Doet mee"),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")));
 }
@@ -245,7 +247,10 @@ function cardRow(c: CardRow): HTMLElement {
   const place = h("input", { value: c.place, maxlength: "120", placeholder: "Bijv. waar de kou nooit weggaat" });
   const content = h("select", {},
     h("option", { value: "hint", selected: c.content === "hint" }, "Extra hint"),
-    h("option", { value: "picklock", selected: c.content === "picklock" }, "Loper"));
+    h("option", { value: "picklock", selected: c.content === "picklock" }, "Loper"),
+    h("option", { value: "none", selected: c.content === "none" }, "Alleen de tekst"));
+  const story = h("textarea", { rows: "3", maxlength: "500", placeholder: "Bijv. de helft van een brief" });
+  story.value = c.story ?? "";
   return h("li", { class: `card-row ${c.kind}` },
     h("div", { class: "row" },
       h("strong", {}, cardName(c)),
@@ -253,8 +258,8 @@ function cardRow(c: CardRow): HTMLElement {
       supported && h("button", { type: "button", class: "small-button", click: () => writeCards([c]) }, c.written ? "Opnieuw" : "Schrijf")),
     c.kind === "secret" && h("form", {
       class: "secret-form",
-      submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value }); },
-    }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat ligt er", content),
+      submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value, story: story.value }); },
+    }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat lees je als je hem vindt", story), h("label", {}, "Wat krijg je erbij", content),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")),
     c.kind === "place" && placeForm(c),
     h("details", {}, h("summary", {}, "Link en meer"),
@@ -286,9 +291,9 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
     placesPanel(v),
     nfcSupported() && h("section", { class: "panel" }, h("h2", {}, "Kaartjes leegmaken"),
-      h("p", { class: "small" }, v.game && v.game.phase !== "finished"
+      h("p", { class: "small" }, v.game && !v.game.talk
         ? "Er loopt een spel. Alle kaartjes uit de lijst hieronder doen mee en blijven staan. Alleen kaartjes die je uit de lijst hebt verwijderd, worden leeggegooid."
-        : "Er loopt geen spel. Elk kaartje van dit spel dat je scant, wordt dus meteen leeggegooid."),
+        : "Er loopt geen spel, of de dossiers zijn open. Elk kaartje van dit spel dat je scant, wordt dus meteen leeggegooid."),
       h("div", { class: "buttons" },
         h("button", { type: "button", class: "quiet", click: () => void wipeCards(true) }, "Gooi inactieve kaartjes leeg"),
         h("button", { type: "button", class: "quiet", click: () => void wipeCards(false) }, "Maak één kaartje leeg"))),
@@ -296,12 +301,16 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
   ];
 }
 
-/** Half geschreven bericht; de pagina ververst zichzelf af en toe */
-const draft = { text: "", at: "" };
+const PINGS = { mission: "Een missie voor iedereen", hint: "Een hint voor iedereen", text: "Een eigen bericht" };
+const EMPTY = { kind: "mission" as keyof typeof PINGS, text: "", at: "", minutes: "60", times: "0" };
+/** Half ingevuld formulier; de pagina ververst zichzelf af en toe */
+let draft = { ...EMPTY };
 
 async function sendPing(at: number | null) {
-  if (!(await act("addPing", { text: draft.text, at }))) return;
-  Object.assign(draft, { text: "", at: "" });
+  const { kind, text } = draft;
+  const times = Number(draft.times);
+  if (!(await act("addPing", { kind, text, at, minutes: times > 0 ? Number(draft.minutes) : null, times }))) return;
+  draft = { ...EMPTY };
   render();
   // Even later staat er hoeveel telefoons bereikt zijn
   if (at === null) setTimeout(() => { if (!draft.text) void act("state"); }, 3000);
@@ -310,19 +319,26 @@ async function sendPing(at: number | null) {
 function pingsPanel(g: NonNullable<AdminView["game"]>): HTMLElement {
   const present = g.players.filter((p) => p.present);
   const reachable = present.filter((p) => p.reachable).length;
+  const kind = h("select", { change: () => { draft.kind = kind.value as keyof typeof PINGS; render(); } },
+    ...Object.entries(PINGS).map(([k, label]) => h("option", { value: k, selected: k === draft.kind }, label)));
   const text = h("textarea", { rows: "3", maxlength: "300", placeholder: "Bijv. Iemand in deze kamer liegt.", input: () => { draft.text = text.value; } });
   text.value = draft.text;
   const at = h("input", { type: "datetime-local", value: draft.at, input: () => { draft.at = at.value; } });
+  const times = h("input", { type: "number", value: draft.times, min: 0, max: 20, required: true, inputmode: "numeric", input: () => { draft.times = times.value; } });
+  const minutes = h("input", { type: "number", value: draft.minutes, min: 5, max: 1440, required: true, inputmode: "numeric", input: () => { draft.minutes = minutes.value; } });
   const ready = () => {
-    text.setCustomValidity(text.value.trim() ? "" : "Schrijf eerst een bericht.");
-    return text.reportValidity();
+    text.setCustomValidity(draft.kind !== "text" || text.value.trim() ? "" : "Schrijf eerst een bericht.");
+    return text.reportValidity() && times.reportValidity() && minutes.reportValidity();
   };
   const day = (t: number) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const name = (p: { kind: keyof typeof PINGS; text: string }) => (p.kind === "text" ? p.text : PINGS[p.kind]);
   const later = g.pings.filter((p) => !p.sent);
   const sent = g.pings.filter((p) => p.sent).reverse().slice(0, 5);
-  return h("section", { class: "panel" }, h("h2", {}, "Bericht aan iedereen"),
-    h("p", { class: "small" }, `${reachable} van de ${present.length} spelers ${reachable === 1 ? "heeft" : "hebben"} meldingen aan. De rest ziet het bericht op de spelpagina.`),
-    h("label", {}, "Bericht", text),
+  return h("section", { class: "panel" }, h("h2", {}, "Ping iedereen"),
+    h("p", { class: "small" }, `${reachable} van de ${present.length} spelers ${reachable === 1 ? "heeft" : "hebben"} meldingen aan. De rest ziet het op de spelpagina.`),
+    h("label", {}, "Wat stuur je", kind),
+    draft.kind === "text" && h("label", {}, "Bericht", text),
+    h("div", { class: "inline" }, h("label", {}, "Herhaal zoveel keer", times), h("label", {}, "Om de zoveel minuten", minutes)),
     confirmButton("Stuur nu naar iedereen", "Zeker weten?", () => { if (ready()) void sendPing(null); }, ""),
     h("label", {}, "Of op een vast tijdstip", at),
     h("button", { type: "button", class: "quiet", click: () => {
@@ -331,10 +347,11 @@ function pingsPanel(g: NonNullable<AdminView["game"]>): HTMLElement {
       if (at.reportValidity()) void sendPing(new Date(at.value).getTime());
     } }, "Zet klaar"),
     later.length > 0 && h("h3", {}, "Staat klaar"),
-    later.length > 0 && h("ul", { class: "log" }, ...later.map((p) => h("li", {}, h("time", {}, day(p.at)), " ", p.text, " ",
+    later.length > 0 && h("ul", { class: "log" }, ...later.map((p) => h("li", {}, h("time", {}, day(p.at)), " ", name(p),
+      p.repeat && p.repeat.left > 0 && h("span", { class: "small" }, ` (daarna nog ${p.repeat.left} keer, om de ${p.repeat.minutes} minuten)`), " ",
       confirmButton("Verwijder", "Zeker weten?", () => void act("deletePing", { id: p.id }), "small-button quiet")))),
     sent.length > 0 && h("h3", {}, "Verstuurd"),
-    sent.length > 0 && h("ul", { class: "log" }, ...sent.map((p) => h("li", {}, h("time", {}, day(p.at)), " ", p.text,
+    sent.length > 0 && h("ul", { class: "log" }, ...sent.map((p) => h("li", {}, h("time", {}, day(p.at)), " ", name(p),
       h("span", { class: "small" }, ` (${p.waiting > 0 ? "wordt verstuurd" : `${p.reached} ${p.reached === 1 ? "telefoon" : "telefoons"}${p.failed > 0 ? `, ${p.failed} mislukt` : ""}`})`)))));
 }
 
@@ -343,47 +360,65 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
   const passes = v.cards.filter((c) => c.kind === "pass").length;
   const testers = numberInput(Math.min(4, Math.max(1, passes - 1)), 1, 4);
   const g = v.game;
-  const round = numberInput(g?.roundMinutes ?? 30, 1, 240);
   const hint = numberInput(g?.hintMinutes ?? 10, 1, 240);
-  const newGame = () => { if (round.reportValidity() && hint.reportValidity()) void act("newGame", { roundMinutes: Number(round.value), hintMinutes: Number(hint.value) }); };
-  const running = g && g.phase !== "finished";
-  const next = g ? g.round + 1 : 1;
+  const newGame = () => { if (hint.reportValidity()) void act("newGame", { hintMinutes: Number(hint.value) }); };
   const secretsWithoutPlace = v.cards.filter((c) => c.kind === "secret" && !c.place).length;
   return [
     g && h("section", { class: "panel" },
-      h("h2", {}, PHASE[g.phase]),
-      g.phase === "round" && h("p", {}, `Ronde ${g.round} van 3 loopt tot ${clock(g.roundEndsAt)}.`),
-      running && secretsWithoutPlace > 0 && h("p", { class: "hint" }, "Vul bij de geheime kaarten eerst een raadsel in, anders deelt het spel geen zoekopdrachten uit."),
-      h("div", { class: "buttons" },
-        running && next <= 3 && (g.phase === "round"
-          ? confirmButton(`Start ronde ${next} nu al`, "Huidige ronde stoppen?", () => void act("startRound", { round: next }))
-          : h("button", { type: "button", click: () => void act("startRound", { round: next }) }, `Start ronde ${next}`)),
-        running && g.round > 0 && confirmButton("Sluit het spel af", "Zeker weten?", () => void act("finish")))),
+      h("h2", {}, g.talk ? "De dossiers zijn open" : "Het spel loopt"),
+      h("p", {}, g.talk ? "Iedereen mag alles laten zien. Scannen kan gewoon nog."
+        : g.wave === 0 ? "Alles is al te ontdekken. De eerste missie komt met je eerste missieping."
+        : `Iedereen heeft ${g.wave === 1 ? "1 missie" : `${g.wave} missies`} gekregen. Wie later komt, krijgt er meteen een.`),
+      secretsWithoutPlace > 0 && h("p", { class: "hint" }, "Vul bij de geheime kaarten een raadsel in, anders komen ze niet in missies en hints voor."),
+      g.talk ? h("button", { type: "button", class: "quiet", click: () => void act("setTalk", { talk: false }) }, "Sluit de dossiers weer")
+        : confirmButton("Open de dossiers om na te praten", "Geplande pings vervallen. Zeker?", () => void act("setTalk", { talk: true }))),
     g && pingsPanel(g),
     g && h("section", { class: "panel" }, h("h2", {}, `${g.players.length} spelers`),
       g.players.length === 0 && h("p", {}, "Laat iedereen de gamekaart scannen."),
       h("ul", { class: "players" }, ...g.players.map((p) => h("li", {},
         h("details", {},
-          h("summary", {}, h("strong", {}, p.name), ` ${p.score} pt`,
+          h("summary", {}, h("strong", {}, p.name),
             h("span", { class: "small" }, [!p.present && "afgemeld", !p.hasPass && "geen pas", !p.reachable && "geen meldingen"].filter(Boolean).map((t) => `, ${t}`).join(""))),
           h("p", {}, "Herstelcode: ", h("strong", {}, p.recovery)),
           h("label", { class: "check" },
             h("input", { type: "checkbox", checked: p.knowsPlaces, change: (e) => void act("setKnowsPlaces", { id: p.id, value: (e.target as HTMLInputElement).checked }) }),
-            "Kent de verstopplekken, dus liever geen zoekopdracht"),
+            "Kent de verstopplekken, dus liever geen zoekmissie"),
           h("div", { class: "buttons" },
             h("button", { type: "button", class: "quiet", click: () => void act("setPresent", { id: p.id, present: !p.present }) }, p.present ? "Meld af" : "Doet weer mee"),
             confirmButton("Maak kaartjes vrij", "Afmelden en vrijgeven?", () => void act("releaseCards", { id: p.id })))))))),
-    !!running && h("form", { class: "panel", submit: (e) => { e.preventDefault(); void testAlone(Number(testers.value)); } },
+    !!g && h("form", { class: "panel", submit: (e) => { e.preventDefault(); void testAlone(Number(testers.value)); } },
       h("h2", {}, "Testen met één telefoon"),
       h("p", {}, "Voegt testspelers toe, naast jezelf. Op de spelpagina wissel je bovenaan van speler en kun je kaartjes ook zonder kaartje scannen."),
       h("p", { class: "small" }, "Begin een nieuw spel voordat je met echte gasten speelt."),
       h("label", {}, "Aantal testspelers", testers),
       h("button", { type: "submit", class: "quiet" }, "Test met één telefoon")),
     h("section", { class: "panel" }, h("h2", {}, "Nieuw spel"),
-      h("div", { class: "inline" }, h("label", {}, "Minuten per ronde", round), h("label", {}, "Extra hint na", hint)),
-      g ? confirmButton("Begin een nieuw spel", "Alle spelers en punten wissen?", newGame)
+      h("label", {}, "Extra hint bij een missie na zoveel minuten", hint),
+      g ? confirmButton("Begin een nieuw spel", "Alle spelers en dossiers wissen?", newGame)
         : h("button", { type: "button", click: newGame }, "Begin het spel")),
   ];
+}
+
+/** Nog niet bewaarde teksten, zodat een mislukte poging niets kwijtmaakt */
+let story: Partial<Record<TextKey, string>> = {};
+
+function storyTab(v: AdminView): HTMLElement[] {
+  const field = (k: TextKey) => {
+    const lines = "lines" in TEXTS[k];
+    const el = h("textarea", { rows: lines ? "6" : k === "sender" || k === "title" ? "1" : "3", input: () => { story[k] = el.value; } });
+    el.value = story[k] ?? v.texts[k];
+    return h("label", {}, TEXTS[k].label, el);
+  };
+  return [h("form", { class: "panel", submit: async (e) => {
+    e.preventDefault();
+    if (!(await act("setTexts", { texts: story }))) return;
+    story = {};
+    render();
+  } }, h("h2", {}, "Het verhaal"),
+    h("p", {}, "Alles hier kun je op elk moment veranderen, ook midden op de avond. Een andere afzender geldt vanaf de volgende missie; wat al ondertekend is, blijft zo."),
+    h("p", { class: "small" }, "Maak een veld leeg om de oude tekst terug te krijgen. {naam} wordt vervangen door een naam. De tekst van een locatie of een verstopt kaartje vul je in bij Kaartjes."),
+    ...TEXT_KEYS.map(field),
+    h("button", { type: "submit" }, "Bewaar het verhaal"))];
 }
 
 function render() {
@@ -393,8 +428,8 @@ function render() {
   else {
     const tabButton = (id: typeof tab, label: string) =>
       h("button", { type: "button", "aria-pressed": tab === id ? "true" : "false", click: () => { tab = id; render(); } }, label);
-    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel")));
-    parts.push(...(tab === "cards" ? cardsTab(view) : gameTab(view)));
+    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel"), tabButton("story", "Verhaal")));
+    parts.push(...(tab === "cards" ? cardsTab(view) : tab === "game" ? gameTab(view) : storyTab(view)));
   }
   $("#app").replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
 }

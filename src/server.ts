@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, recordPush, recover, releasePings, reportGone, scan,
-  setPresent, subscribePush, takePushes, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, publicTexts, recordPush, recover, releasePings, reportGone, scan,
+  setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
 import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
@@ -42,7 +42,7 @@ function placeMove(b: Body): PlaceMove {
   const what = str(b, "what");
   switch (what) {
     case "use": case "wipe": case "collect": return { what };
-    case "letter": return { what, sentence: num(b, "sentence"), about: str(b, "about") };
+    case "letter": return { what, sentence: str(b, "sentence"), about: str(b, "about") };
     case "peek": return { what, place: str(b, "place") };
     case "bet": {
       const color = str(b, "color");
@@ -52,6 +52,7 @@ function placeMove(b: Body): PlaceMove {
   throw new HttpError(400, "Onbekende actie.");
 }
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+const rules = (): Ctx => ({ now: Date.now(), rand: secureRandom });
 
 const ATTEMPT_WINDOW = 10 * 60_000;
 const MAX_ATTEMPTS = 20;
@@ -78,7 +79,7 @@ export class World extends DurableObject<Env> {
     })();
   }
 
-  private load = () => upgrade(this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld());
+  private load = () => upgrade(this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld(), rules());
 
   private async planPings(world: WorldState) {
     const next = nextPing(world, Date.now());
@@ -89,14 +90,14 @@ export class World extends DurableObject<Env> {
   /** Verstuurt meldingen: meteen na de knop, of op het tijdstip dat klaarstaat. */
   override async alarm() {
     const world = this.load();
-    releasePings(world, Date.now());
+    releasePings(world, rules());
     const batch = takePushes(world, PUSH_BATCH);
     this.ctx.storage.kv.put("world", world);
 
     const lane = async () => {
       for (let job = batch.shift(); job; job = batch.shift()) {
-        const { pingId, text, sub } = job;
-        const result = await sendPush(sub, JSON.stringify({ id: pingId, text }), await this.authorization(sub.endpoint));
+        const { pingId, text, from, sub } = job;
+        const result = await sendPush(sub, JSON.stringify({ id: pingId, title: `Bericht van ${from}`, text }), await this.authorization(sub.endpoint));
         // Tijdens het versturen speelt iedereen door, dus steeds opnieuw laden
         const latest = this.load();
         recordPush(latest, pingId, sub.endpoint, result);
@@ -133,18 +134,18 @@ export class World extends DurableObject<Env> {
       // Vanaf hier geen await meer: lezen, spelregel en opslaan zijn één stap
       const stored = this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld();
       const before = JSON.stringify(stored);
-      const world = upgrade(stored);
-      const ctx: Ctx = { now: Date.now(), rand: secureRandom };
+      const ctx = rules();
+      const world = upgrade(stored, ctx);
       const result = path.startsWith("/api/admin/")
         ? this.adminAction(path.slice(11), body, token, world, ctx)
         : this.playerAction(path.slice(5), body, token, ip, world, ctx);
       if (JSON.stringify(world) !== before) this.ctx.storage.kv.put("world", world);
-      if (["/api/admin/addPing", "/api/admin/deletePing", "/api/admin/newGame"].includes(path)) {
+      if (["/api/admin/addPing", "/api/admin/deletePing", "/api/admin/newGame", "/api/admin/setTalk"].includes(path)) {
         // Pushdiensten willen weten van welke site een melding komt
         this.ctx.storage.kv.put("origin", origin);
         await this.planPings(world);
       }
-      return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey }, { headers: { "cache-control": "no-store" } });
+      return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey, texts: publicTexts(world) }, { headers: { "cache-control": "no-store" } });
     } catch (e) {
       if (e instanceof GameError) return Response.json({ error: e.message }, { status: 409 });
       if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
@@ -194,15 +195,25 @@ export class World extends DurableObject<Env> {
       }
       case "addPlaces": admin.addPlaces(w, ctx); break;
       case "addPlace": admin.addPlace(w, str(b, "name"), str(b, "action"), ctx); break;
-      case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true); break;
+      case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true, str(b, "story")); break;
       case "deleteCard": admin.deleteCard(w, str(b, "code")); break;
       case "setWritten": admin.setWritten(w, str(b, "code"), b.written === true); break;
-      case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content")); break;
-      case "newGame": admin.newGame(w, num(b, "roundMinutes"), num(b, "hintMinutes"), ctx); break;
-      case "startRound": admin.startRound(w, num(b, "round"), ctx); break;
-      case "addPing": admin.addPing(w, str(b, "text"), b.at === null ? null : num(b, "at"), ctx); break;
+      case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content"), str(b, "story")); break;
+      case "setTexts": {
+        if (!b.texts || typeof b.texts !== "object") throw new HttpError(400, "Ongeldige invoer.");
+        admin.setTexts(w, b.texts as Record<string, unknown>);
+        break;
+      }
+      case "newGame": admin.newGame(w, num(b, "hintMinutes"), ctx); break;
+      case "addPing": {
+        const kind = str(b, "kind");
+        if (kind !== "text" && kind !== "mission" && kind !== "hint") throw new HttpError(400, "Onbekend soort bericht.");
+        const repeat = b.minutes === null ? null : { minutes: num(b, "minutes"), left: num(b, "times") };
+        admin.addPing(w, { kind, text: str(b, "text"), at: b.at === null ? null : num(b, "at"), repeat }, ctx);
+        break;
+      }
       case "deletePing": admin.deletePing(w, str(b, "id")); break;
-      case "finish": admin.finish(w); break;
+      case "setTalk": admin.setTalk(w, b.talk === true); break;
       case "setPresent": admin.setPresent(w, str(b, "id"), b.present === true, ctx); break;
       case "releaseCards": admin.releaseCards(w, str(b, "id"), ctx); break;
       case "addTesters": admin.addTesters(w, Number(b.count ?? 4), ctx); break;
@@ -212,8 +223,8 @@ export class World extends DurableObject<Env> {
     return admin.view(w, ctx);
   }
 
-  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): Omit<PlayerResponse, "pushKey"> {
-    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): Omit<PlayerResponse, "pushKey"> =>
+  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): Omit<PlayerResponse, "pushKey" | "texts"> {
+    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): Omit<PlayerResponse, "pushKey" | "texts"> =>
       ({ me: p && meView(w, p, ctx), card, message });
 
     if (action === "join") {
@@ -262,16 +273,20 @@ export class World extends DurableObject<Env> {
         const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);
         return reply(player, card, message);
       }
+      case "toast": {
+        const { card, message } = toastWith(w, player, str(b, "code"), ctx);
+        return reply(player, card, message);
+      }
       case "push": {
         const sub = { endpoint: str(b, "endpoint"), p256dh: str(b, "p256dh"), auth: str(b, "auth") };
         if (!validSub(sub)) throw new GameError("Meldingen werken niet in deze browser. Berichten komen wel op deze pagina.");
         subscribePush(w, player, sub);
         return reply(player);
       }
-      case "word": return reply(player, null, claimWord(w, player, ctx));
+      case "word": return reply(player, null, claimWord(w, player, str(b, "id")));
       case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));
-      case "shadow": return reply(player, null, answerShadow(w, player, str(b, "code"), ctx));
-      case "gone": return reply(player, null, reportGone(w, player, ctx));
+      case "shadow": return reply(player, null, answerShadow(w, player, str(b, "id"), str(b, "code"), ctx));
+      case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");
     }
