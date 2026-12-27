@@ -1,4 +1,5 @@
-import type { CardView, MeView, MissionView, PlayerResponse } from "../game/views";
+import { LETTERS } from "../game/content";
+import type { CardView, MeView, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
@@ -89,7 +90,7 @@ async function startScanning(byHand: boolean) {
 /** Stil verversen; laat een half ingevuld veld met rust. */
 async function refresh() {
   if (busy || document.hidden || !token() || !me) return;
-  if (document.activeElement?.matches("select")) return;
+  if (document.activeElement?.matches("select") || document.querySelector("select[data-touched]")) return;
   if ([...document.querySelectorAll("input")].some((i) => i.value !== "")) return;
   busy = true;
   try {
@@ -134,6 +135,59 @@ function welcome(): HTMLElement[] {
 
 // ---------- gescand kaartje ----------
 
+const atPlace = (body: object) => void call("place", { code: cardCode, ...body });
+const chips = (n: number) => (n === 1 ? "1 fiche" : `${n} fiches`);
+
+/** De bezoekerslijst en je eigen spoor; gelijk op elke locatie en bij de kluis */
+function traces(visitors: Visitor[], trace: Trace): HTMLElement {
+  return h("div", { class: "traces" },
+    h("h3", {}, "Wie was hier"),
+    visitors.length > 0
+      ? h("ul", { class: "log" }, ...visitors.map((v) => h("li", {}, h("time", {}, clock(v.at)), " ", h("strong", {}, v.name))))
+      : h("p", {}, "Nog niemand, of iemand die zijn spoor heeft gewist."),
+    trace === "wiped"
+      ? h("p", { class: "small" }, "Jouw spoor is hier gewist.")
+      : h("p", { class: "small" }, trace === "disguised" ? "Jij staat er met een valse codenaam bij." : "Jouw codenaam staat er nu ook bij."),
+    trace !== "wiped" && confirmButton("Wis mijn spoor (1 fiche)", "Zeker weten? Kost 1 fiche", () => atPlace({ what: "wipe" })));
+}
+
+function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
+  const body: (Node | string | null | false)[] = [h("p", {}, c.text)];
+  if (!c.active) return h("section", { class: "panel scan" }, h("h2", {}, c.name), ...body.filter((b): b is Node => !!b),
+    h("p", { class: "small" }, "Deze locatie is nu dicht. Kom terug tijdens een ronde."));
+  body.unshift(...c.notices.map((n) => h("p", { class: "hint" }, n)));
+  const button = (label: string, click: () => void, cls = "") => h("button", { type: "button", class: cls, click }, label);
+
+  if (c.button) body.push(c.usesLeft === 0
+    ? h("p", { class: "small" }, "Dit heb je deze ronde al gedaan.")
+    : button(c.cost > 0 ? `${c.button} (${chips(c.cost)})` : c.button, () => atPlace({ what: "use" })));
+  if (c.elsewhere.length > 0) {
+    const where = h("select", {}, ...c.elsewhere.map((p) => h("option", { value: p.code }, p.name)));
+    body.push(h("label", {}, "Of vraag wie ergens anders was", where),
+      button("Vraag het de barman (1 fiche)", () => atPlace({ what: "peek", place: where.value }), "quiet"));
+  }
+  if (c.action === "roulette") body.push(c.chipAt
+    ? h("p", { class: "small" }, `Je mag om ${clock(c.chipAt)} weer.`)
+    : h("div", { class: "answers" },
+      button("Pak een gratis fiche", () => atPlace({ what: "collect" })),
+      button("Zet 1 fiche op rood", () => atPlace({ what: "bet", color: "rood" }), "quiet"),
+      button("Zet 1 fiche op zwart", () => atPlace({ what: "bet", color: "zwart" }), "quiet")));
+  if (c.action === "mailbox") {
+    body.push(h("p", { class: "hint" }, c.letter ? `Er ligt een briefje: “${c.letter}”` : "De brievenbus is nog leeg."));
+    if (c.usesLeft === 0) body.push(h("p", { class: "small" }, "Je hebt deze ronde al een briefje achtergelaten."));
+    else {
+      const about = h("select", {}, ...c.people.map((p) => h("option", { value: p.id }, p.name)));
+      const sentence = h("select", {}, ...LETTERS.map((l, i) => h("option", { value: i }, l.replace("{n}", "…"))));
+      body.push(h("label", {}, "Over wie", about), h("label", {}, "Wat schrijf je", sentence),
+        button("Laat een briefje achter", () => atPlace({ what: "letter", sentence: Number(sentence.value), about: about.value }), "quiet"));
+    }
+  }
+  if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
+    h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
+  if (c.trace) body.push(traces(c.visitors, c.trace));
+  return h("section", { class: "panel scan" }, h("h2", {}, c.name), ...body.filter((b): b is Node | string => !!b));
+}
+
 function cardPanel(c: CardView): HTMLElement | null {
   const panel = (title: string, ...body: (Node | string | null | false)[]) =>
     h("section", { class: "panel scan" }, h("h2", {}, title), ...body);
@@ -159,7 +213,12 @@ function cardPanel(c: CardView): HTMLElement | null {
         !c.active ? h("p", {}, "Inbreken kan alleen tijdens een ronde.")
           : c.accounts.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
           : h("div", { class: "answers" }, ...c.accounts.map((a) =>
-            h("button", { type: "button", class: "quiet", click: () => void call("account", { code: cardCode, target: a.id }) }, a.name))));
+            h("button", { type: "button", class: "quiet", click: () => void call("account", { code: cardCode, target: a.id }) }, a.name))),
+        c.active && c.trace && traces(c.visitors, c.trace));
+    case "place": return placePanel(c);
+    case "toast": return panel(`De pas van ${c.owner}`, h("p", {}, c.left === 0
+      ? `Proost! Opdracht gelukt: ${c.points} punten.`
+      : `Geteld. Scan binnen 2 minuten nog ${c.left === 1 ? "1 pas" : `${c.left} passen`}.`));
     case "account": {
       const back = h("button", { type: "button", class: "quiet", click: () => void call("scan", { code: cardCode }) }, "Terug naar de kluis");
       if (c.codename) return panel(`Het account van ${c.owner}`, h("p", {}, "Codenaam deze ronde:"), h("p", { class: "codename" }, c.codename), back);
@@ -180,7 +239,8 @@ function cardPanel(c: CardView): HTMLElement | null {
 // ---------- eigen pagina ----------
 
 function missionPanel(m: MissionView): HTMLElement {
-  const title = { contact: "Leg contact", intercept: "Onderschep", search: "Zoek de geheime kaart" }[m.type];
+  const title = { contact: "Leg contact", intercept: "Onderschep", search: "Zoek de geheime kaart",
+    regular: "Word stamgast", shadow: "Schaduw", word: "Ontlok het wachtwoord", toast: "Breng een toost uit" }[m.type];
   const body: (Node | string | null | false)[] = [];
   if (m.type === "contact") {
     body.push(
@@ -194,13 +254,35 @@ function missionPanel(m: MissionView): HTMLElement {
       h("p", { class: "small" }, "Je vindt de codenaam door in de kluis in te breken op het account. Misschien kent een andere gast hem ook."),
       ...m.hints.map((t) => h("p", { class: "hint" }, t)),
       m.facts.length > 0 && factList(m.facts));
+  } else if (m.type === "regular") {
+    body.push(h("p", {}, "Zorg dat je op deze plekken tegelijk in de bezoekerslijst staat. Scan ze allemaal, en wees sneller dan de anderen je eruit duwen."),
+      h("ul", {}, ...(m.places ?? []).map((p) => h("li", {}, p.name, p.ok && h("strong", {}, ", je staat erin")))));
+  } else if (m.type === "shadow") {
+    body.push(h("p", {}, "Ontdek op welke plek ", h("strong", {}, m.contactName ?? ""), " het laatst was. De bezoekerslijsten tonen codenamen, dus zoek uit wie wie is."));
+    if (!m.done) {
+      if (m.blockedUntil) body.push(h("p", { class: "hint" }, `Je mag om ${clock(m.blockedUntil)} weer antwoorden.`));
+      else {
+        const where = h("select", {}, ...(m.places ?? []).map((p) => h("option", { value: p.code }, p.name)));
+        body.push(h("label", {}, "Waar was je doelwit het laatst?", where),
+          h("button", { type: "button", click: () => void call("shadow", { code: where.value }, true) }, "Geef je antwoord"));
+      }
+    }
+  } else if (m.type === "word") {
+    body.push(h("p", {}, "Laat ", h("strong", {}, m.contactName ?? ""), " dit woord zeggen, zonder het zelf te noemen:"),
+      h("p", { class: "codename" }, m.word ?? ""));
+    if (!m.done) body.push(m.claimed
+      ? h("p", { class: "hint" }, `Wacht op bevestiging. ${m.contactName} ziet de vraag op de eigen spelpagina.`)
+      : h("button", { type: "button", click: () => void call("word", {}, true) }, "Het woord is gevallen"));
+  } else if (m.type === "toast") {
+    body.push(h("p", {}, "Laat drie gasten samen met je proosten op ", h("strong", {}, m.word ?? ""), ". Water telt ook."),
+      h("p", { class: "small" }, "Vraag daarna of je hun pas mag scannen, alle drie binnen 2 minuten."));
   } else {
     body.push(h("p", {}, "Ergens in huis ligt een kaart verstopt. Je aanwijzing:"), h("p", { class: "hint" }, m.place ?? ""));
   }
   if (m.done) body.unshift(h("p", { class: "stamp" }, `Voltooid, ${m.points} ${m.points === 1 ? "punt" : "punten"}`));
   if (m.rivalWasFirst) body.push(h("p", { class: "hint" }, "Iemand was je voor. Je kunt nog 1 punt verdienen."));
   if (m.nextHintAt) body.push(h("p", { class: "small" }, `Lukt het niet? Om ${clock(m.nextHintAt)} staat hier een extra hint.`));
-  if (m.canReportGone) body.push(confirmButton("Contact is weg", "Zeker weten? Dit kan één keer", () => void call("gone", {}, true)));
+  if (m.canReportGone) body.push(confirmButton(m.type === "contact" || m.type === "intercept" ? "Contact is weg" : "Geef me een andere opdracht", "Zeker weten? Dit kan één keer", () => void call("gone", {}, true)));
   return h("section", { class: `panel mission${m.done ? " done" : ""}` }, h("h2", {}, title), ...body);
 }
 
@@ -255,16 +337,22 @@ function home(v: MeView): (HTMLElement | false | null)[] {
   return [
     !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
+    ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, "Een vraag van de Dienst"),
+      h("p", {}, `Heb je tegen ${c.name} het woord “${c.word}” gezegd?`),
+      h("div", { class: "buttons" },
+        h("button", { type: "button", click: () => void call("confirm", { id: c.id, yes: true }, true) }, "Ja, betrapt"),
+        h("button", { type: "button", class: "quiet", click: () => void call("confirm", { id: c.id, yes: false }, true) }, "Nee")))),
     status(v),
     h("section", { class: "panel identity", id: "account" },
       h("h2", {}, "Jouw geheime identiteit"),
       v.codename && h("p", { class: "codename" }, v.codename),
       factList(v.cover),
       h("p", { class: "small" }, "Noemt iemand je juiste codenaam? Dan laat je je pas scannen. Over jezelf mag je ontwijken, maar niet liegen. Over anderen mag je alles zeggen.")),
-    (v.known.length > 0 || v.notes.length > 0 || v.picklocks > 0) && h("section", { class: "panel" },
+    (v.known.length > 0 || v.notes.length > 0 || v.picklocks > 0 || v.disguises > 0) && h("section", { class: "panel" },
       h("h2", {}, "Wat je weet en hebt"),
       h("ul", {},
         v.picklocks > 0 && h("li", {}, v.picklocks === 1 ? "1 loper" : `${v.picklocks} lopers`),
+        v.disguises > 0 && h("li", {}, `${v.disguises === 1 ? "1 vermomming" : `${v.disguises} vermommingen`}, voor je volgende bezoek`),
         ...v.known.map((k) => h("li", {}, `${k.name} heet deze ronde ${k.codename}.`)),
         ...v.notes.map((n) => h("li", {}, n)))),
     v.log.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Logboek"),
@@ -282,7 +370,7 @@ function render() {
   if (state === shown) return;
   shown = state;
   $("#status").textContent = me && me.phase === "round" ? `Ronde ${me.round} van 3, tot ${clock(me.roundEndsAt)}` : "";
-  $("#score").textContent = me ? `${me.score} pt` : "";
+  $("#score").textContent = me ? `${me.chips !== null && me.phase !== "finished" ? `${chips(me.chips)}, ` : ""}${me.score} pt` : "";
   const parts = me ? [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "game" && scanControl()];
   const bar = testBar();
   $("#app").replaceChildren(
@@ -300,5 +388,6 @@ void call(cardCode ? "scan" : "me", cardCode ? { code: cardCode } : {}).then(() 
   }
 });
 if (nfcSupported()) void nfcAllowed().then((yes) => { if (yes) void startScanning(false); });
+document.addEventListener("change", (e) => { if (e.target instanceof HTMLSelectElement) e.target.dataset.touched = ""; });
 setInterval(() => void refresh(), 30_000);
 document.addEventListener("visibilitychange", () => void refresh());

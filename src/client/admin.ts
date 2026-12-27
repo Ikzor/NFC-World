@@ -1,3 +1,4 @@
+import { PLACE_ACTIONS, PLACES } from "../game/content";
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { startKit } from "./testkit";
@@ -6,14 +7,14 @@ import { judgeTag } from "./wipe";
 
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
-const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart" } as const;
+const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart", place: "Locatie" } as const;
 const PHASE = { lobby: "Wacht op ronde 1", round: "Ronde bezig", break: "Pauze", finished: "Afgelopen" } as const;
 
 let view: AdminView | null = null;
 let error = "";
 let tab: "cards" | "game" = "cards";
 const token = () => localStorage.getItem(TOKEN);
-const cardName = (c: CardRow) => (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
+const cardName = (c: CardRow) => c.kind === "place" ? c.name! : (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
 
 async function act(action: string, body: object = {}): Promise<boolean> {
@@ -203,6 +204,42 @@ function numberInput(value: number, min: number, max: number) {
   return h("input", { type: "number", value, min, max, required: true, inputmode: "numeric" });
 }
 
+function actionSelect(chosen?: string) {
+  return h("select", {}, ...PLACE_ACTIONS.map((a) => h("option", { value: a, selected: a === chosen }, PLACES[a].label)));
+}
+
+function placeForm(c: CardRow): HTMLElement {
+  const name = h("input", { value: c.name!, maxlength: "30", required: true });
+  const action = actionSelect(c.action);
+  const enabled = h("input", { type: "checkbox", checked: !!c.enabled });
+  return h("details", {}, h("summary", {}, c.enabled ? PLACES[c.action!].label : "Doet niet mee"),
+    h("form", { submit: (e) => {
+      e.preventDefault();
+      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked });
+    } },
+      h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
+      h("label", { class: "check" }, enabled, "Doet mee"),
+      h("button", { type: "submit", class: "quiet" }, "Bewaar")));
+}
+
+function placesPanel(v: AdminView): HTMLElement {
+  const places = v.cards.filter((c) => c.kind === "place");
+  const missing = PLACE_ACTIONS.filter((a) => !places.some((c) => c.action === a)).length;
+  const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De zolder" });
+  const action = actionSelect();
+  return h("section", { class: "panel" }, h("h2", {}, "Locaties"),
+    h("p", {}, places.length === 0
+      ? "Leg kaartjes op plekken in huis waar spelers informatie en fiches halen, en sporen achterlaten."
+      : `${places.filter((c) => c.enabled).length} van de ${places.length} locaties doen mee. Naam, soort en aan of uit kies je hieronder per locatie.`),
+    h("p", { class: "small" }, "Met 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen."),
+    missing > 0 && h("button", { type: "button", click: () => void act("addPlaces") },
+      places.length === 0 ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
+    h("details", {}, h("summary", {}, "Eigen locatie toevoegen"),
+      h("form", { submit: (e) => { e.preventDefault(); void act("addPlace", { name: name.value, action: action.value }); } },
+        h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
+        h("button", { type: "submit", class: "quiet" }, "Voeg toe"))));
+}
+
 function cardRow(c: CardRow): HTMLElement {
   const supported = nfcSupported();
   const place = h("input", { value: c.place, maxlength: "120", placeholder: "Bijv. waar de kou nooit weggaat" });
@@ -219,6 +256,7 @@ function cardRow(c: CardRow): HTMLElement {
       submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value }); },
     }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat ligt er", content),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")),
+    c.kind === "place" && placeForm(c),
     h("details", {}, h("summary", {}, "Link en meer"),
       h("p", { class: "link" }, h("a", { href: cardUrl(c), target: "_blank" }, cardUrl(c))),
       h("div", { class: "buttons" },
@@ -246,6 +284,7 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
         h("label", {}, "Aantal spelers", players),
         h("button", { type: "submit", class: v.cards.length ? "quiet" : "" }, v.cards.length ? "Vul de set aan" : "Maak de set")),
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
+    placesPanel(v),
     nfcSupported() && h("section", { class: "panel" }, h("h2", {}, "Kaartjes leegmaken"),
       h("p", { class: "small" }, v.game && v.game.phase !== "finished"
         ? "Er loopt een spel. Alle kaartjes uit de lijst hieronder doen mee en blijven staan. Alleen kaartjes die je uit de lijst hebt verwijderd, worden leeggegooid."

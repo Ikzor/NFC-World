@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  admin, answerPass, claimCard, crackVault, emptyWorld, join, meView, missionOf, openAccount, phaseOf, recover, reportGone, scan,
+  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackVault, emptyWorld, join, meView, missionOf, openAccount, phaseOf, recover, reportGone, scan,
   setPresent, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 
@@ -18,11 +18,12 @@ function seeded(seed: number): Ctx {
   };
 }
 
-function setup(n = 5, seed = 1) {
+function setup(n = 5, seed = 1, places = false) {
   const ctx = seeded(seed);
   const w = emptyWorld();
   admin.createSet(w, n, ctx);
   for (const c of w.cards.filter((c) => c.kind === "secret")) admin.setSecret(w, c.code, `plek ${c.number}`, c.content);
+  if (places) admin.addPlaces(w, ctx);
   admin.newGame(w, 30, 10, ctx);
   const gameCard = w.cards.find((c) => c.kind === "game")!.code;
   const players = Array.from({ length: n }, (_, i) => addPlayer(w, gameCard, `Speler ${i + 1}`, ctx));
@@ -72,7 +73,7 @@ test("5 spelers: 2 keer contact, 2 keer onderscheppen, 1 keer zoeken, in elke ro
 test.each([2, 3, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke opdracht heeft een aanwezig contact met pas, nooit jezelf", (n) => {
   const problems: string[] = [];
   for (let seed = 0; seed < 60; seed++) {
-    const { w, ctx, players, gameCard, game } = setup(n, seed);
+    const { w, ctx, players, gameCard, game } = setup(n, seed, seed % 2 === 1);
     for (let round = 1; round <= 3; round++) {
       players.forEach((p) => setPresent(w, p, true, ctx));
       admin.startRound(w, round, ctx);
@@ -82,11 +83,14 @@ test.each([2, 3, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke opdra
         if (r < 0.1) setPresent(w, p, !p.present, ctx);
         else if (r < 0.15 && players.length < n + 3) players.push(addPlayer(w, gameCard, `Laat ${players.length}`, ctx));
         else if (r < 0.2) { try { reportGone(w, p, ctx); } catch { /* mag niet altijd */ } }
+        else if (r < 0.5 && seed % 2 === 1) scan(w, p, w.cards.filter((c) => c.kind === "place")[Math.floor(ctx.rand() * 8)]!.code, ctx);
         else meView(w, p, ctx);
         ctx.now += 10_000;
         const withPass = new Set(w.cards.filter((c) => c.kind === "pass").map((c) => game.owners[c.code]));
         for (const m of game.missions) {
-          if (m.round !== round || m.done || !m.contactId) continue;
+          if (m.round !== round || m.done) continue;
+          if (m.targetId && !players.find((x) => x.id === m.targetId)?.present) problems.push(`avond ${seed}: doelwit is weg`);
+          if (!m.contactId) continue;
           const contact = players.find((x) => x.id === m.contactId);
           const good = contact?.present && contact.id !== m.playerId && withPass.has(contact.id)
             && !m.candidates.includes(m.playerId) && (m.type === "intercept" || m.candidates.includes(contact.id));
@@ -242,4 +246,203 @@ test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van t
   const view = admin.view(w, ctx);
   expect(view.testers).toHaveLength(4);
   expect(JSON.stringify(view)).not.toContain(me.token);
+});
+
+describe("locaties", () => {
+  const start = (n = 5) => {
+    const s = setup(n, 1, true);
+    admin.startRound(s.w, 1, s.ctx);
+    const at = (action: string) => s.w.cards.find((c) => c.action === action)!.code;
+    const go = (p: Player, action: string) => {
+      const v = scan(s.w, p, at(action), s.ctx);
+      if (v.kind !== "place") throw new Error();
+      return v;
+    };
+    const code = (p: Player) => p.codenames[1]!;
+    return { ...s, at, go, code };
+  };
+  const give = (s: ReturnType<typeof start>, p: Player, mission: object) => {
+    s.game.missions = s.game.missions.filter((m) => m.playerId !== p.id);
+    s.game.missions.push({
+      round: 1, playerId: p.id, type: "regular", contactId: null, candidates: [], secretCode: null,
+      assignedAt: s.ctx.now, bonusHints: 0, reportedGone: false, done: false, points: 0, ...mission,
+    });
+  };
+
+  test("je ziet de laatste drie anderen en komt er zelf bij", () => {
+    const s = start();
+    for (const p of s.players) { s.ctx.now += 1000; s.go(p, "balcony"); }
+    expect(s.go(s.players[0]!, "balcony").visitors.map((v) => v.name)).toEqual([4, 3, 2].map((i) => s.code(s.players[i]!)));
+  });
+
+  test("spoor wissen kost een fiche en blijft weg bij opnieuw openen", () => {
+    const s = start();
+    const [a, b] = s.players as [Player, Player];
+    s.go(a, "bar");
+    actAtPlace(s.w, a, s.at("bar"), { what: "wipe" }, s.ctx);
+    s.go(a, "bar");
+    expect(a.chips).toBe(1);
+    expect(s.go(b, "bar").visitors).toEqual([]);
+    s.ctx.now += 11 * MIN;
+    s.go(a, "bar");
+    expect(s.go(b, "bar").visitors).toHaveLength(1);
+  });
+
+  test("vermomming laat bij het volgende bezoek een valse codenaam achter", () => {
+    const s = start();
+    const [a, b] = s.players as [Player, Player];
+    s.go(a, "stock");
+    actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx);
+    expect(() => actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx)).toThrow(/deze ronde/);
+    s.go(a, "stock");
+    expect(a.disguises).toBe(1);
+    s.go(a, "coats");
+    const seen = s.go(b, "coats").visitors[0]!.name;
+    expect(s.players.map(s.code)).not.toContain(seen);
+    expect(a.disguises).toBe(0);
+  });
+
+  test("roulette: één beurt per kwartier, inzet verdubbelt of verdwijnt", () => {
+    const s = start();
+    const p = s.players[0]!;
+    s.go(p, "roulette");
+    const totals = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      p.chips = 2;
+      actAtPlace(s.w, p, s.at("roulette"), { what: "bet", color: "rood" }, s.ctx);
+      expect(() => actAtPlace(s.w, p, s.at("roulette"), { what: "collect" }, s.ctx)).toThrow(/later/);
+      totals.add(p.chips);
+      p.chipAt = 0;
+    }
+    expect([...totals].sort()).toEqual([1, 3]);
+    p.chips = 0;
+    expect(() => actAtPlace(s.w, p, s.at("roulette"), { what: "bet", color: "rood" }, s.ctx)).toThrow(/geen fiche/);
+  });
+
+  test("tuin: samen binnen 2 minuten, één keer per ronde per paar", () => {
+    const s = start();
+    const [a, b, c] = s.players as [Player, Player, Player];
+    s.go(a, "meeting");
+    s.go(b, "meeting");
+    s.go(a, "meeting");
+    expect([a.chips, b.chips]).toEqual([3, 3]);
+    s.ctx.now += 3 * MIN;
+    s.go(c, "meeting");
+    expect(c.chips).toBe(2);
+  });
+
+  test("bar, keuken, wc: kosten en grenzen", () => {
+    const s = start();
+    const p = s.players[0]!;
+    s.go(p, "bar");
+    expect(() => actAtPlace(s.w, p, s.at("lab"), { what: "use" }, s.ctx)).toThrow(/Scan de locatie/);
+    s.go(p, "lab");
+    actAtPlace(s.w, p, s.at("lab"), { what: "use" }, s.ctx);
+    expect([p.picklocks, p.chips]).toEqual([1, 0]);
+    expect(() => actAtPlace(s.w, p, s.at("bar"), { what: "use" }, s.ctx)).toThrow(/geen fiche/);
+    p.chips = 1;
+    s.go(s.players[1]!, "coats");
+    expect(actAtPlace(s.w, p, s.at("bar"), { what: "peek", place: s.at("coats") }, s.ctx).message).toContain(s.code(s.players[1]!));
+    s.go(p, "mailbox");
+    actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: s.players[1]!.id }, s.ctx);
+    expect(s.go(s.players[2]!, "mailbox").letter).toBe("Vertrouw Speler 2 niet.");
+    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: p.id }, s.ctx)).toThrow(/deze ronde/);
+  });
+
+  test("stamgast: drie lijsten tegelijk, waaronder de kluis", () => {
+    const s = start();
+    const p = s.players[0]!;
+    give(s, p, { type: "regular", places: [s.at("bar"), s.at("lab"), "vault"] });
+    s.go(p, "bar");
+    s.go(p, "lab");
+    expect(p.score).toBe(0);
+    scan(s.w, p, vaultCode(s.w), s.ctx);
+    expect(p.score).toBe(2);
+  });
+
+  test("schaduw: alleen de laatste herkenbare plek is goed", () => {
+    const s = start();
+    const [p, target] = s.players as [Player, Player];
+    s.go(target, "bar");
+    s.ctx.now += 1000;
+    s.go(target, "lab");
+    give(s, p, { type: "shadow", targetId: target.id });
+    expect(answerShadow(s.w, p, s.at("bar"), s.ctx)).toMatch(/Nee/);
+    expect(() => answerShadow(s.w, p, s.at("lab"), s.ctx)).toThrow(/Wacht/);
+    s.ctx.now += 6 * MIN;
+    answerShadow(s.w, p, s.at("lab"), s.ctx);
+    expect(p.score).toBe(2);
+  });
+
+  test("wachtwoord: pas punten na bevestiging door het doelwit", () => {
+    const s = start();
+    const [p, target, other] = s.players as [Player, Player, Player];
+    give(s, p, { type: "word", targetId: target.id, word: "augurk" });
+    claimWord(s.w, p, s.ctx);
+    expect(p.score).toBe(0);
+    expect(meView(s.w, target, s.ctx).confirm).toEqual([{ id: p.id, name: p.name, word: "augurk" }]);
+    expect(() => confirmWord(s.w, other, p.id, true, s.ctx)).toThrow();
+    confirmWord(s.w, target, p.id, true, s.ctx);
+    expect(p.score).toBe(2);
+  });
+
+  test("proost: drie passen binnen twee minuten", () => {
+    const s = start();
+    const [p, ...rest] = s.players as [Player, ...Player[]];
+    give(s, p, { type: "toast", word: "ridder Rookworst", toasts: {} });
+    scan(s.w, p, passOf(s.w, rest[0]!), s.ctx);
+    s.ctx.now += 3 * MIN;
+    scan(s.w, p, passOf(s.w, rest[1]!), s.ctx);
+    scan(s.w, p, passOf(s.w, rest[1]!), s.ctx);
+    expect(scan(s.w, p, passOf(s.w, rest[2]!), s.ctx)).toMatchObject({ kind: "toast", left: 1 });
+    scan(s.w, p, passOf(s.w, rest[3]!), s.ctx);
+    expect(p.score).toBe(2);
+  });
+
+  test("een andere opdracht mag één keer", () => {
+    const s = start();
+    const p = s.players[0]!;
+    give(s, p, { type: "toast", word: "x", toasts: {} });
+    reportGone(s.w, p, s.ctx);
+    expect(missionOf(s.game, p.id)!.type).not.toBe("toast");
+    expect(() => reportGone(s.w, p, s.ctx)).toThrow(/één keer/);
+  });
+
+  test("alle nieuwe opdrachten komen voor, en zonder locaties geen enkele", () => {
+    const types = (places: boolean) => {
+      const seen = new Set<string>();
+      for (let seed = 0; seed < 40; seed++) {
+        const s = setup(5, seed, places);
+        for (const round of [1, 2, 3]) {
+          admin.startRound(s.w, round, s.ctx);
+          if (places) scan(s.w, s.players[0]!, s.w.cards.find((c) => c.kind === "place")!.code, s.ctx);
+          s.players.forEach((p) => meView(s.w, p, s.ctx));
+        }
+        s.game.missions.forEach((m) => seen.add(m.type));
+      }
+      return [...seen].sort();
+    };
+    expect(types(true)).toEqual(["contact", "intercept", "regular", "search", "shadow", "toast", "word"]);
+    expect(types(false)).toEqual(["contact", "intercept", "search"]);
+  });
+
+  test("beheer: aanvullen, hernoemen, uitzetten", () => {
+    const s = start();
+    admin.addPlaces(s.w, s.ctx);
+    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(8);
+    s.game.missions = [];
+    admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false);
+    expect(s.go(s.players[0]!, "stock")).toMatchObject({ name: "De zolder", active: false });
+    expect(s.game.visits).toHaveLength(0);
+    expect(() => admin.setPlace(s.w, s.at("stock"), "", "stock", true)).toThrow(/naam/);
+  });
+
+  test("een spel uit een oudere versie blijft werken", () => {
+    const s = start();
+    const old = JSON.parse(JSON.stringify(s.w));
+    for (const k of ["visits", "letters", "meets"]) delete old.game[k];
+    for (const p of old.game.players) for (const k of ["chips", "disguises", "chipAt", "used"]) delete p[k];
+    const w = upgrade(old);
+    expect(scan(w, w.game!.players[0]!, s.at("bar"), s.ctx)).toMatchObject({ kind: "place", active: true });
+  });
 });

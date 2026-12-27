@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  admin, answerPass, claimCard, crackVault, emptyWorld, GameError, join, meView, openAccount, recover, reportGone, scan,
-  setPresent, type CardKind, type Ctx, type Player, type WorldState,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, openAccount, recover, reportGone, scan,
+  setPresent, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
 
@@ -37,6 +37,19 @@ const num = (b: Body, k: string): number => {
   if (typeof v !== "number") throw new HttpError(400, "Ongeldige invoer.");
   return v;
 };
+function placeMove(b: Body): PlaceMove {
+  const what = str(b, "what");
+  switch (what) {
+    case "use": case "wipe": case "collect": return { what };
+    case "letter": return { what, sentence: num(b, "sentence"), about: str(b, "about") };
+    case "peek": return { what, place: str(b, "place") };
+    case "bet": {
+      const color = str(b, "color");
+      if (color === "rood" || color === "zwart") return { what, color };
+    }
+  }
+  throw new HttpError(400, "Onbekende actie.");
+}
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 
 const ATTEMPT_WINDOW = 10 * 60_000;
@@ -59,8 +72,9 @@ export class World extends DurableObject<Env> {
 
       if (path === "/api/admin/login") return Response.json(await this.login(body, ip));
       // Vanaf hier geen await meer: lezen, spelregel en opslaan zijn één stap
-      const world = this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld();
-      const before = JSON.stringify(world);
+      const stored = this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld();
+      const before = JSON.stringify(stored);
+      const world = upgrade(stored);
       const ctx: Ctx = { now: Date.now(), rand: secureRandom };
       const result = path.startsWith("/api/admin/")
         ? this.adminAction(path.slice(11), body, token, world, ctx)
@@ -114,6 +128,9 @@ export class World extends DurableObject<Env> {
         admin.addCard(w, kind as CardKind, ctx);
         break;
       }
+      case "addPlaces": admin.addPlaces(w, ctx); break;
+      case "addPlace": admin.addPlace(w, str(b, "name"), str(b, "action"), ctx); break;
+      case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true); break;
       case "deleteCard": admin.deleteCard(w, str(b, "code")); break;
       case "setWritten": admin.setWritten(w, str(b, "code"), b.written === true); break;
       case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content")); break;
@@ -175,6 +192,13 @@ export class World extends DurableObject<Env> {
         const message = crackVault(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
         return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx), message);
       }
+      case "place": {
+        const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);
+        return reply(player, card, message);
+      }
+      case "word": return reply(player, null, claimWord(w, player, ctx));
+      case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));
+      case "shadow": return reply(player, null, answerShadow(w, player, str(b, "code"), ctx));
       case "gone": return reply(player, null, reportGone(w, player, ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");
