@@ -1,0 +1,50 @@
+import { h } from "./dom";
+
+type State = "on" | "ask" | "blocked" | "iphone" | "none";
+
+const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isApplePhone = () => /iPhone|iPad/.test(navigator.userAgent) || (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
+/** Geopend vanaf het beginscherm */
+export const isInstalled = () => matchMedia("(display-mode: standalone)").matches;
+
+export function notifyState(): State {
+  if (!supported()) return isApplePhone() && !isInstalled() ? "iphone" : "none";
+  return Notification.permission === "granted" ? "on" : Notification.permission === "denied" ? "blocked" : "ask";
+}
+
+const bytes = (base64url: string) =>
+  Uint8Array.from(atob(base64url.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+/** Geeft het pushadres van deze browser, en maakt dat zo nodig aan */
+export async function subscribe(key: string): Promise<{ endpoint: string; p256dh: string; auth: string }> {
+  await navigator.serviceWorker.register("/sw.js");
+  const { pushManager } = await navigator.serviceWorker.ready;
+  const wanted = bytes(key);
+  let sub = await pushManager.getSubscription();
+  const current = sub?.options.applicationServerKey;
+  if (sub && current && String(new Uint8Array(current)) !== String(wanted)) {
+    await sub.unsubscribe();
+    sub = null;
+  }
+  sub ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted });
+  const { p256dh, auth } = sub.toJSON().keys as { p256dh: string; auth: string };
+  return { endpoint: sub.endpoint, p256dh, auth };
+}
+
+export function notifyPanel(recovery: string, enable: () => void): HTMLElement | false {
+  switch (notifyState()) {
+    case "ask": return h("section", { class: "panel todo" }, h("h2", {}, "Blijf bereikbaar"),
+      h("p", {}, "De Dienst stuurt soms een geheim bericht naar je telefoon."),
+      h("button", { type: "button", click: enable }, "Zet meldingen aan"));
+    case "blocked": return h("p", { class: "small" },
+      "Meldingen staan uit voor deze site. Zet ze aan bij de instellingen van je telefoon of browser. Berichten komen ook hier op de pagina.");
+    case "iphone": return h("details", { class: "panel" }, h("summary", {}, "Meldingen op je iPhone"),
+      h("ol", {},
+        h("li", {}, "Tik op Deel en kies “Zet op beginscherm”."),
+        h("li", {}, "Open het spel vanaf je beginscherm."),
+        h("li", {}, "Tik op “Ik deed al mee” en vul deze code in: ", h("strong", {}, recovery)),
+        h("li", {}, "Tik op “Zet meldingen aan”.")),
+      h("p", { class: "small" }, "Dit werkt vanaf iOS 16.4. Zonder meldingen staan de berichten gewoon op deze pagina."));
+    default: return false;
+  }
+}

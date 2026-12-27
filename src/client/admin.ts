@@ -296,6 +296,48 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
   ];
 }
 
+/** Half geschreven bericht; de pagina ververst zichzelf af en toe */
+const draft = { text: "", at: "" };
+
+async function sendPing(at: number | null) {
+  if (!(await act("addPing", { text: draft.text, at }))) return;
+  Object.assign(draft, { text: "", at: "" });
+  render();
+  // Even later staat er hoeveel telefoons bereikt zijn
+  if (at === null) setTimeout(() => { if (!draft.text) void act("state"); }, 3000);
+}
+
+function pingsPanel(g: NonNullable<AdminView["game"]>): HTMLElement {
+  const present = g.players.filter((p) => p.present);
+  const reachable = present.filter((p) => p.reachable).length;
+  const text = h("textarea", { rows: "3", maxlength: "300", placeholder: "Bijv. Iemand in deze kamer liegt.", input: () => { draft.text = text.value; } });
+  text.value = draft.text;
+  const at = h("input", { type: "datetime-local", value: draft.at, input: () => { draft.at = at.value; } });
+  const ready = () => {
+    text.setCustomValidity(text.value.trim() ? "" : "Schrijf eerst een bericht.");
+    return text.reportValidity();
+  };
+  const day = (t: number) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const later = g.pings.filter((p) => !p.sent);
+  const sent = g.pings.filter((p) => p.sent).reverse().slice(0, 5);
+  return h("section", { class: "panel" }, h("h2", {}, "Bericht aan iedereen"),
+    h("p", { class: "small" }, `${reachable} van de ${present.length} spelers ${reachable === 1 ? "heeft" : "hebben"} meldingen aan. De rest ziet het bericht op de spelpagina.`),
+    h("label", {}, "Bericht", text),
+    confirmButton("Stuur nu naar iedereen", "Zeker weten?", () => { if (ready()) void sendPing(null); }, ""),
+    h("label", {}, "Of op een vast tijdstip", at),
+    h("button", { type: "button", class: "quiet", click: () => {
+      if (!ready()) return;
+      at.setCustomValidity(at.value ? "" : "Kies een tijdstip.");
+      if (at.reportValidity()) void sendPing(new Date(at.value).getTime());
+    } }, "Zet klaar"),
+    later.length > 0 && h("h3", {}, "Staat klaar"),
+    later.length > 0 && h("ul", { class: "log" }, ...later.map((p) => h("li", {}, h("time", {}, day(p.at)), " ", p.text, " ",
+      confirmButton("Verwijder", "Zeker weten?", () => void act("deletePing", { id: p.id }), "small-button quiet")))),
+    sent.length > 0 && h("h3", {}, "Verstuurd"),
+    sent.length > 0 && h("ul", { class: "log" }, ...sent.map((p) => h("li", {}, h("time", {}, day(p.at)), " ", p.text,
+      h("span", { class: "small" }, ` (${p.waiting > 0 ? "wordt verstuurd" : `${p.reached} ${p.reached === 1 ? "telefoon" : "telefoons"}${p.failed > 0 ? `, ${p.failed} mislukt` : ""}`})`)))));
+}
+
 function gameTab(v: AdminView): (HTMLElement | false | null)[] {
   // Eén pas blijft vrij voor jezelf
   const passes = v.cards.filter((c) => c.kind === "pass").length;
@@ -317,12 +359,13 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
           ? confirmButton(`Start ronde ${next} nu al`, "Huidige ronde stoppen?", () => void act("startRound", { round: next }))
           : h("button", { type: "button", click: () => void act("startRound", { round: next }) }, `Start ronde ${next}`)),
         running && g.round > 0 && confirmButton("Sluit het spel af", "Zeker weten?", () => void act("finish")))),
+    g && pingsPanel(g),
     g && h("section", { class: "panel" }, h("h2", {}, `${g.players.length} spelers`),
       g.players.length === 0 && h("p", {}, "Laat iedereen de gamekaart scannen."),
       h("ul", { class: "players" }, ...g.players.map((p) => h("li", {},
         h("details", {},
           h("summary", {}, h("strong", {}, p.name), ` ${p.score} pt`,
-            h("span", { class: "small" }, [!p.present && "afgemeld", !p.hasPass && "geen pas"].filter(Boolean).map((t) => `, ${t}`).join(""))),
+            h("span", { class: "small" }, [!p.present && "afgemeld", !p.hasPass && "geen pas", !p.reachable && "geen meldingen"].filter(Boolean).map((t) => `, ${t}`).join(""))),
           h("p", {}, "Herstelcode: ", h("strong", {}, p.recovery)),
           h("label", { class: "check" },
             h("input", { type: "checkbox", checked: p.knowsPlaces, change: (e) => void act("setKnowsPlaces", { id: p.id, value: (e.target as HTMLInputElement).checked }) }),
@@ -361,6 +404,6 @@ if (token()) void act("state");
 else render();
 // Spelerslijst bijhouden, maar niet terwijl iemand iets open heeft of invult
 setInterval(() => {
-  const open = document.querySelector("#app details[open], dialog[open]") || document.activeElement?.matches("input, select");
+  const open = document.querySelector("#app details[open], dialog[open]") || document.activeElement?.matches("input, select, textarea");
   if (view && tab === "game" && !document.hidden && !open) void act("state");
 }, 15_000);

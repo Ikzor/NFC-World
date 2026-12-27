@@ -2,6 +2,7 @@ import { LETTERS } from "../game/content";
 import type { CardView, MeView, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
+import { isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 
 const codeIn = (path: string) => path.match(/^\/k\/([a-z0-9]+)$/)?.[1] ?? null;
@@ -13,6 +14,9 @@ let message: { text: string; bad: boolean } | null = null;
 let busy = false;
 let shown = "";
 let scanning = false;
+let pushKey = "";
+/** Voor welke speler deze telefoon nu is aangemeld */
+let pushedFor: string | null = null;
 /** Gescand terwijl er nog een verzoek liep */
 let pendingScan: string | null = null;
 let lastScan = { code: "", at: 0 };
@@ -26,6 +30,7 @@ async function call(action: string, body: object = {}, keepCard = false) {
     const r = await post<PlayerResponse>(action, token(), body);
     if (r.token) localStorage.setItem(TOKEN, r.token);
     me = r.me;
+    pushKey = r.pushKey;
     if (!me && loadKit()?.active) {
       // Er is een nieuw spel begonnen; de testspelers bestaan niet meer
       stopKit();
@@ -41,6 +46,26 @@ async function call(action: string, body: object = {}, keepCard = false) {
   }
   render();
   nextScan();
+  void keepNotified();
+}
+
+/** Meldt deze telefoon aan voor meldingen, ook opnieuw na een nieuw spel */
+async function keepNotified(byHand = false) {
+  const who = token();
+  if (!me || !who || who === pushedFor || notifyState() !== "on") return;
+  pushedFor = who;
+  try {
+    await post<PlayerResponse>("push", who, await subscribe(pushKey));
+  } catch (e) {
+    pushedFor = null;
+    if (byHand) fail(e instanceof ApiError ? e.message : "Meldingen aanzetten lukt niet in deze browser. Berichten komen wel op deze pagina.");
+  }
+}
+
+async function enableNotifications() {
+  await Notification.requestPermission();
+  render();
+  await keepNotified(true);
 }
 
 function nextScan() {
@@ -126,7 +151,7 @@ function welcome(): HTMLElement[] {
         ? "Je bent zojuist gerekruteerd. Onder welke naam kent men je hier?"
         : "Scan de gamekaart bij de deur om mee te spelen."),
       joinable && form("Je naam", "Meld je aan", { name: "naam", maxlength: "20" }, (name) => void call("join", { code: cardCode, name }, true))),
-    h("details", { class: "panel" },
+    h("details", { class: "panel", open: isInstalled() },
       h("summary", {}, "Ik deed al mee"),
       form("Herstelcode", "Ga verder", { name: "herstelcode", maxlength: "10", autocapitalize: "characters" },
         (recovery) => void call("recover", { recovery }, true))),
@@ -336,6 +361,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     ];
   }
   return [
+    notifyPanel(v.recovery, () => void enableNotifications()),
     !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
     ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, "Een vraag van de Dienst"),
@@ -343,6 +369,8 @@ function home(v: MeView): (HTMLElement | false | null)[] {
       h("div", { class: "buttons" },
         h("button", { type: "button", click: () => void call("confirm", { id: c.id, yes: true }, true) }, "Ja, betrapt"),
         h("button", { type: "button", class: "quiet", click: () => void call("confirm", { id: c.id, yes: false }, true) }, "Nee")))),
+    v.pings.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten van de Dienst"),
+      h("ul", { class: "log" }, ...v.pings.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text)))),
     status(v),
     h("section", { class: "panel identity", id: "account" },
       h("h2", {}, "Jouw geheime identiteit"),
@@ -367,7 +395,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
 
 function render() {
   // Niet opnieuw tekenen als er niets veranderd is: scheelt springende knoppen
-  const state = JSON.stringify([me && { ...me, now: 0 }, card, message, scanning, loadKit()]);
+  const state = JSON.stringify([me && { ...me, now: 0 }, card, message, scanning, notifyState(), loadKit()]);
   if (state === shown) return;
   shown = state;
   $("#status").textContent = me && me.phase === "round" ? `Ronde ${me.round} van 3, tot ${clock(me.roundEndsAt)}` : "";
@@ -391,4 +419,5 @@ void call(cardCode ? "scan" : "me", cardCode ? { code: cardCode } : {}).then(() 
 if (nfcSupported()) void nfcAllowed().then((yes) => { if (yes) void startScanning(false); });
 document.addEventListener("change", (e) => { if (e.target instanceof HTMLSelectElement) e.target.dataset.touched = ""; });
 setInterval(() => void refresh(), 30_000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", () => void refresh());
 document.addEventListener("visibilitychange", () => void refresh());
