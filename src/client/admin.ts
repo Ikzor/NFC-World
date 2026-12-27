@@ -1,4 +1,4 @@
-import { PLACE_ACTIONS, PLACES } from "../game/content";
+import { PLACE_ACTIONS, PLACES, TEXT_KEYS, TEXTS, type TextKey } from "../game/content";
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { startKit } from "./testkit";
@@ -11,7 +11,7 @@ const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime 
 
 let view: AdminView | null = null;
 let error = "";
-let tab: "cards" | "game" = "cards";
+let tab: "cards" | "game" | "story" = "cards";
 const token = () => localStorage.getItem(TOKEN);
 const cardName = (c: CardRow) => c.kind === "place" ? c.name! : (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
@@ -211,12 +211,15 @@ function placeForm(c: CardRow): HTMLElement {
   const name = h("input", { value: c.name!, maxlength: "30", required: true });
   const action = actionSelect(c.action);
   const enabled = h("input", { type: "checkbox", checked: !!c.enabled });
+  const story = h("textarea", { rows: "3", maxlength: "500", placeholder: PLACES[c.action!].text });
+  story.value = c.story ?? "";
   return h("details", {}, h("summary", {}, c.enabled ? PLACES[c.action!].label : "Doet niet mee"),
     h("form", { submit: (e) => {
       e.preventDefault();
-      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked });
+      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked, story: story.value });
     } },
       h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
+      h("label", {}, "Eigen omschrijving", story),
       h("label", { class: "check" }, enabled, "Doet mee"),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")));
 }
@@ -244,7 +247,10 @@ function cardRow(c: CardRow): HTMLElement {
   const place = h("input", { value: c.place, maxlength: "120", placeholder: "Bijv. waar de kou nooit weggaat" });
   const content = h("select", {},
     h("option", { value: "hint", selected: c.content === "hint" }, "Extra hint"),
-    h("option", { value: "picklock", selected: c.content === "picklock" }, "Loper"));
+    h("option", { value: "picklock", selected: c.content === "picklock" }, "Loper"),
+    h("option", { value: "none", selected: c.content === "none" }, "Alleen de tekst"));
+  const story = h("textarea", { rows: "3", maxlength: "500", placeholder: "Bijv. de helft van een brief" });
+  story.value = c.story ?? "";
   return h("li", { class: `card-row ${c.kind}` },
     h("div", { class: "row" },
       h("strong", {}, cardName(c)),
@@ -252,8 +258,8 @@ function cardRow(c: CardRow): HTMLElement {
       supported && h("button", { type: "button", class: "small-button", click: () => writeCards([c]) }, c.written ? "Opnieuw" : "Schrijf")),
     c.kind === "secret" && h("form", {
       class: "secret-form",
-      submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value }); },
-    }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat ligt er", content),
+      submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value, story: story.value }); },
+    }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat lees je als je hem vindt", story), h("label", {}, "Wat krijg je erbij", content),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")),
     c.kind === "place" && placeForm(c),
     h("details", {}, h("summary", {}, "Link en meer"),
@@ -393,6 +399,28 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
   ];
 }
 
+/** Nog niet bewaarde teksten, zodat een mislukte poging niets kwijtmaakt */
+let story: Partial<Record<TextKey, string>> = {};
+
+function storyTab(v: AdminView): HTMLElement[] {
+  const field = (k: TextKey) => {
+    const lines = "lines" in TEXTS[k];
+    const el = h("textarea", { rows: lines ? "6" : k === "sender" || k === "title" ? "1" : "3", input: () => { story[k] = el.value; } });
+    el.value = story[k] ?? v.texts[k];
+    return h("label", {}, TEXTS[k].label, el);
+  };
+  return [h("form", { class: "panel", submit: async (e) => {
+    e.preventDefault();
+    if (!(await act("setTexts", { texts: story }))) return;
+    story = {};
+    render();
+  } }, h("h2", {}, "Het verhaal"),
+    h("p", {}, "Alles hier kun je op elk moment veranderen, ook midden op de avond. Een andere afzender geldt vanaf de volgende missie; wat al ondertekend is, blijft zo."),
+    h("p", { class: "small" }, "Maak een veld leeg om de oude tekst terug te krijgen. {naam} wordt vervangen door een naam. De tekst van een locatie of een verstopt kaartje vul je in bij Kaartjes."),
+    ...TEXT_KEYS.map(field),
+    h("button", { type: "submit" }, "Bewaar het verhaal"))];
+}
+
 function render() {
   const parts: (HTMLElement | false | null)[] = [];
   if (error) parts.push(h("p", { class: "message bad", role: "status" }, error));
@@ -400,8 +428,8 @@ function render() {
   else {
     const tabButton = (id: typeof tab, label: string) =>
       h("button", { type: "button", "aria-pressed": tab === id ? "true" : "false", click: () => { tab = id; render(); } }, label);
-    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel")));
-    parts.push(...(tab === "cards" ? cardsTab(view) : gameTab(view)));
+    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel"), tabButton("story", "Verhaal")));
+    parts.push(...(tab === "cards" ? cardsTab(view) : tab === "game" ? gameTab(view) : storyTab(view)));
   }
   $("#app").replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
 }

@@ -60,8 +60,10 @@ button.quiet, .mission button.quiet, .scan button.quiet { background: transparen
 .traces { display: grid; gap: .6rem; border-top: 1px solid #c9bfa5; padding-top: .8rem; }
 .scan time { color: #55605a; }
 
+.story { white-space: pre-line; }
+
 /* Beheer */
-nav { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .5rem; }
 nav button { background: transparent; color: var(--paper); }
 nav button[aria-pressed="true"] { background: var(--brass); color: var(--ink); }
 .inline { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; align-items: end; }

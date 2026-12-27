@@ -1,4 +1,3 @@
-import { LETTERS } from "../game/content";
 import type { CardView, MeView, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
@@ -15,6 +14,7 @@ let busy = false;
 let shown = "";
 let scanning = false;
 let pushKey = "";
+let texts: PlayerResponse["texts"] | null = null;
 /** Voor welke speler deze telefoon nu is aangemeld */
 let pushedFor: string | null = null;
 /** Gescand terwijl er nog een verzoek liep */
@@ -31,6 +31,7 @@ async function call(action: string, body: object = {}, keepCard = false) {
     if (r.token) localStorage.setItem(TOKEN, r.token);
     me = r.me;
     pushKey = r.pushKey;
+    texts = r.texts;
     if (!me && loadKit()?.active) {
       // Er is een nieuw spel begonnen; de testspelers bestaan niet meer
       stopKit();
@@ -119,7 +120,9 @@ async function refresh() {
   if ([...document.querySelectorAll("input")].some((i) => i.value !== "")) return;
   busy = true;
   try {
-    const next = (await post<PlayerResponse>("me", token())).me;
+    const r = await post<PlayerResponse>("me", token());
+    const next = r.me;
+    texts = r.texts;
     if (!next) card = null;
     me = next;
     render();
@@ -146,9 +149,9 @@ function welcome(): HTMLElement[] {
   const joinable = card?.kind === "game";
   return [
     h("section", { class: "hero" },
-      h("h1", {}, "Vertrouw niemand."),
+      h("h1", {}, texts?.title ?? ""),
       h("p", {}, joinable
-        ? "Je bent zojuist gerekruteerd. Onder welke naam kent men je hier?"
+        ? texts?.intro ?? ""
         : "Scan de gamekaart bij de deur om mee te spelen."),
       joinable && form("Je naam", "Meld je aan", { name: "naam", maxlength: "20" }, (name) => void call("join", { code: cardCode, name }, true))),
     h("details", { class: "panel", open: isInstalled() },
@@ -202,9 +205,9 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
     if (c.againAt) body.push(h("p", { class: "small" }, `Je mag om ${clock(c.againAt)} weer een briefje achterlaten.`));
     else {
       const about = h("select", {}, ...c.people.map((p) => h("option", { value: p.id }, p.name)));
-      const sentence = h("select", {}, ...LETTERS.map((l, i) => h("option", { value: i }, l.replace("{n}", "…"))));
+      const sentence = h("select", {}, ...c.sentences.map((l) => h("option", { value: l }, l.replaceAll("{naam}", "…"))));
       body.push(h("label", {}, "Over wie", about), h("label", {}, "Wat schrijf je", sentence),
-        button("Laat een briefje achter", () => atPlace({ what: "letter", sentence: Number(sentence.value), about: about.value }), "quiet"));
+        button("Laat een briefje achter", () => atPlace({ what: "letter", sentence: sentence.value, about: about.value }), "quiet"));
     }
   }
   if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
@@ -258,7 +261,7 @@ function cardPanel(c: CardView): HTMLElement | null {
         c.canPick && h("button", { type: "button", click: () => void call("vault", { code: cardCode, target: c.id, picklock: true }) }, "Gebruik je loper"),
         back);
     }
-    case "secret": return panel(c.first ? "Geheime kaart gevonden" : "Geheime kaart", h("p", {}, c.found));
+    case "secret": return panel(c.first ? "Geheime kaart gevonden" : "Geheime kaart", c.story && h("p", { class: "hint story" }, c.story), h("p", {}, c.found));
   }
 }
 
@@ -311,7 +314,8 @@ function missionPanel(m: MissionView): HTMLElement {
   }
   if (m.nextHintAt) body.push(h("p", { class: "small" }, `Lukt het niet? Om ${clock(m.nextHintAt)} staat hier een extra hint.`));
   if (m.canReportGone) body.push(confirmButton(m.type === "contact" || m.type === "intercept" ? "Contact is weg" : "Geef me een andere missie", "Zeker weten? Dit kan één keer", () => void call("gone", { id: m.id }, true)));
-  return h("section", { class: "panel mission" }, h("h2", {}, MISSIONS[m.type]), ...body);
+  return h("section", { class: "panel mission" }, h("h2", {}, MISSIONS[m.type]), ...body,
+    m.from && h("p", { class: "small" }, `Ondertekend door ${m.from}`));
 }
 
 function missions(v: MeView): HTMLElement[] {
@@ -319,14 +323,13 @@ function missions(v: MeView): HTMLElement[] {
     h("button", { type: "button", click: () => void call("present", { present: true }) }, "Ik doe weer mee"))];
   if (v.missions.length > 0) return v.missions.map(missionPanel);
   return [h("section", { class: "panel" }, h("h2", {}, "Kijk rond"),
-    h("p", {}, "Er wacht nu geen missie op je. Dat hoeft ook niet. Scan wat je tegenkomt, praat met iemand die je niet vertrouwt, en onthoud wat niet klopt."))];
+    h("p", {}, texts?.quiet ?? ""))];
 }
 
 const talkPanel = () => h("section", { class: "panel todo" }, h("h2", {}, "De dossiers zijn open"),
   h("p", {}, "Je mag nu alles aan elkaar laten zien. Begin hier eens mee:"),
-  h("ul", {}, h("li", {}, "Wat is het raarste wat je hebt ontdekt?"), h("li", {}, "Wat snap je nog steeds niet?"),
-    h("li", {}, "Wie vertrouwde je ten onrechte?")),
-  h("p", { class: "small" }, "Er was meer."));
+  h("ul", {}, ...(texts?.talk ?? []).map((q) => h("li", {}, q))),
+  h("p", { class: "small" }, texts?.end ?? ""));
 
 /** Balk om op één telefoon van speler te wisselen en kaartjes zonder kaartje te scannen */
 function testBar(): HTMLElement | false {
@@ -356,13 +359,13 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     notifyPanel(v.recovery, () => void enableNotifications()),
     !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
-    ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, "Een vraag van de Dienst"),
+    ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, `Een vraag van ${texts?.sender}`),
       h("p", {}, `Heb je tegen ${c.name} het woord “${c.word}” gezegd?`),
       h("div", { class: "buttons" },
         h("button", { type: "button", click: () => void call("confirm", { id: c.id, yes: true }, true) }, "Ja, betrapt"),
         h("button", { type: "button", class: "quiet", click: () => void call("confirm", { id: c.id, yes: false }, true) }, "Nee")))),
-    v.pings.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten van de Dienst"),
-      h("ul", { class: "log" }, ...v.pings.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text)))),
+    v.pings.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten"),
+      h("ul", { class: "log" }, ...v.pings.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text, p.from && h("span", { class: "small" }, ` (${p.from})`))))),
     ...missions(v),
     h("section", { class: "panel identity", id: "account" },
       h("h2", {}, "Jouw geheime identiteit"),
@@ -375,10 +378,9 @@ function home(v: MeView): (HTMLElement | false | null)[] {
         v.picklocks > 0 && h("li", {}, v.picklocks === 1 ? "1 loper" : `${v.picklocks} lopers`),
         v.disguises > 0 && h("li", {}, `${v.disguises === 1 ? "1 vermomming" : `${v.disguises} vermommingen`}, voor je volgende bezoek`),
         ...v.known.map((k) => h("li", {}, `${k.name} is `, h("strong", {}, k.codename), ".")),
-        ...v.notes.map((n) => h("li", {}, n))),
+        ...v.notes.map((n) => h("li", { class: "story" }, n))),
       v.finished.length > 0 && h("h3", {}, "Afgerond"),
-      v.finished.length > 0 && h("ul", {}, ...v.finished.map((m) => h("li", {}, MISSIONS[m.type],
-        m.known ? ". Dat wist u al. Indrukwekkend." : m.beatenBy ? `. Een lege envelop, met de groeten van ${m.beatenBy}.` : "")))),
+      v.finished.length > 0 && h("ul", {}, ...v.finished.map((m) => h("li", {}, MISSIONS[m.type], m.note && `. ${m.note}`)))),
     v.log.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Logboek"),
       h("ul", { class: "log" }, ...v.log.map((l) => h("li", {}, h("time", {}, clock(l.at)), " ", l.text)))),
     h("section", { class: "panel" }, h("h2", {}, "Op het feest"), h("p", {}, v.guests.join(", "))),
@@ -390,7 +392,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
 
 function render() {
   // Niet opnieuw tekenen als er niets veranderd is: scheelt springende knoppen
-  const state = JSON.stringify([me, card, message, scanning, notifyState(), loadKit()]);
+  const state = JSON.stringify([me, texts, card, message, scanning, notifyState(), loadKit()]);
   if (state === shown) return;
   shown = state;
   $("#status").textContent = me?.name ?? "";

@@ -26,7 +26,7 @@ function setup(n = 5, seed = 1, places = false) {
   const ctx = seeded(seed);
   const w = emptyWorld();
   admin.createSet(w, n, ctx);
-  for (const c of w.cards.filter((c) => c.kind === "secret")) admin.setSecret(w, c.code, `plek ${c.number}`, c.content);
+  for (const c of w.cards.filter((c) => c.kind === "secret")) admin.setSecret(w, c.code, `plek ${c.number}`, c.content, "");
   if (places) admin.addPlaces(w, ctx);
   admin.newGame(w, 10, ctx);
   const gameCard = w.cards.find((c) => c.kind === "game")!.code;
@@ -147,7 +147,7 @@ describe("kleine groepen", () => {
     crackVault(w, a, vaultCode(w), b.id, { answer: v.options.find((o) => Object.values(b.cover).includes(o))! }, ctx);
     answerPass(w, a, passOf(w, b), meView(w, a, ctx).known[0]!.codename, ctx);
     expect([a.chips, b.chips]).toEqual([3, 3]);
-    expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", known: false, beatenBy: null }] });
+    expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", note: null }] });
   });
 
   test("2 spelers: de ander duwt je uit de bezoekerslijst", () => {
@@ -192,7 +192,7 @@ describe("pas scannen", () => {
     expect(answerPass(w, a, passOf(w, b), b.codename, ctx)).toMatch(/Nieuw in je dossier/);
     expect([a.chips, b.chips]).toEqual([2, 3]);
     ping(w, ctx);
-    expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", known: true }] });
+    expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", note: "Dat wist u al. Indrukwekkend." }] });
     expect(a.chips).toBe(3);
     expect(game.missions).toHaveLength(1);
   });
@@ -454,9 +454,9 @@ describe("locaties", () => {
     s.go(s.players[1]!, "coats");
     expect(actAtPlace(s.w, p, s.at("bar"), { what: "peek", place: s.at("coats") }, s.ctx).message).toContain(s.code(s.players[1]!));
     s.go(p, "mailbox");
-    actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: s.players[1]!.id }, s.ctx);
+    actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: "Vertrouw {naam} niet.", about: s.players[1]!.id }, s.ctx);
     expect(s.go(s.players[2]!, "mailbox").letter).toBe("Vertrouw Speler 2 niet.");
-    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: p.id }, s.ctx)).toThrow(/nog niet/);
+    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: "Vertrouw {naam} niet.", about: p.id }, s.ctx)).toThrow(/nog niet/);
   });
 
   test("stamgast: drie lijsten tegelijk, waaronder de kluis", () => {
@@ -542,10 +542,10 @@ describe("locaties", () => {
     admin.addPlaces(s.w, s.ctx);
     expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(8);
     s.game.missions = [];
-    admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false);
+    admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false, "");
     expect(s.go(s.players[0]!, "stock")).toMatchObject({ name: "De zolder", active: false });
     expect(s.game.visits).toHaveLength(0);
-    expect(() => admin.setPlace(s.w, s.at("stock"), "", "stock", true)).toThrow(/naam/);
+    expect(() => admin.setPlace(s.w, s.at("stock"), "", "stock", true, "")).toThrow(/naam/);
   });
 
   test("na een halfuur mag een actie weer", () => {
@@ -578,4 +578,44 @@ test("een lopend spel uit de tijd van de rondes gaat door zonder rondes", () => 
   expect(me.missions).toHaveLength(1);
   expect(JSON.stringify(w)).not.toMatch(/score|round/);
   expect(upgrade(w, s.ctx)).toBe(w);
+});
+
+describe("verhaal uit beheer", () => {
+  test("een andere afzender geldt voor nieuwe missies en berichten, niet voor oude", () => {
+    const { w, ctx, players } = setup();
+    ping(w, ctx);
+    expect(viewOf(w, players[0]!, ctx).from).toBe("de Dienst");
+    admin.setTexts(w, { sender: " dokter Kalm ", mission: "Tijd voor ontspanning." });
+    ping(w, ctx);
+    const me = meView(w, players[0]!, ctx);
+    expect(me.missions.map((m) => m.from)).toEqual(["dokter Kalm", "de Dienst"]);
+    expect(me.pings.map((p) => [p.from, p.text])).toContainEqual(["dokter Kalm", "Tijd voor ontspanning."]);
+  });
+  test("een klaargezette ping gebruikt de tekst van het moment zelf", () => {
+    const { w, ctx } = setup();
+    admin.addPing(w, { kind: "hint", text: "", at: ctx.now + MIN, repeat: null }, ctx);
+    admin.setTexts(w, { hint: "Psst." });
+    ctx.now += MIN;
+    releasePings(w, ctx);
+    expect(w.game!.pings[0]!.text).toBe("Psst.");
+  });
+  test("blijft staan bij een nieuw spel, leeg geeft de beginwaarde terug, onbekende velden tellen niet", () => {
+    const { w, ctx } = setup();
+    admin.setTexts(w, { words: " banaan \n\n peer ", title: "Hoi", onzin: "x" });
+    admin.newGame(w, 10, ctx);
+    expect(admin.view(w, ctx).texts).toMatchObject({ words: "banaan\npeer", title: "Hoi" });
+    admin.setTexts(w, { words: " \n ", title: "" });
+    expect(w.texts).toEqual({});
+    expect(() => admin.setTexts(w, { sender: "x".repeat(41) })).toThrow(/afzender/);
+  });
+  test("eigen tekst van een verstopt kaartje komt in het dossier", () => {
+    const { w, ctx, players } = setup();
+    const p = players[0]!;
+    const card = w.cards.find((c) => c.kind === "secret")!;
+    admin.setSecret(w, card.code, "achter de klok", "none", " Beste 000,\nkom niet. ");
+    expect(scan(w, p, card.code, ctx)).toMatchObject({ story: "Beste 000,\nkom niet.", first: true });
+    expect(p.notes).toEqual(["Beste 000,\nkom niet."]);
+    expect(scan(w, p, card.code, ctx)).toMatchObject({ story: "Beste 000,\nkom niet.", first: false });
+    expect(p.notes).toHaveLength(1);
+  });
 });

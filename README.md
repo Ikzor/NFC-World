@@ -75,6 +75,15 @@ Een missie blijft staan tot hij klaar is. Een gelukte missie geeft een fiche en 
 
 Wil je napraten, tik dan in `/beheer` op **Open de dossiers om na te praten**. Geplande pings vervallen dan. Scannen kan gewoon nog.
 
+## Het verhaal
+
+Het verhaal staat los van de code. In `/beheer` onder **Verhaal** vul je in wie de missies ondertekent, en alle vaste zinnen, vragen en woordenlijstjes. Dat kan op elk moment, ook midden op de avond.
+
+- Een nieuwe afzender geldt vanaf de volgende missie of het volgende bericht. Wat al ondertekend is, blijft zo.
+- Bij **Kaartjes** geef je elke geheime kaart en elke locatie een eigen tekst. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, zonder hint of loper.
+- Het verhaal blijft staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
+- Zet het verhaal niet in deze repository, want gasten kunnen meelezen zolang die openbaar is.
+
 ## Ping iedereen
 
 In `/beheer` onder **Spel** staat **Ping iedereen**. Je stuurt een missie, een hint of een eigen bericht. Dat kan meteen of op een vast tijdstip, en je kunt het om de zoveel minuten laten terugkomen. Pings die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.

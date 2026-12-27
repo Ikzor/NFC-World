@@ -1,10 +1,11 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
-import type { PlaceAction } from "./content";
+import type { PlaceAction, TextKey } from "./content";
 import type { CardKind, MissionType, PingKind, SecretContent } from "./engine";
 
 export interface MissionView {
   id: string;
   type: MissionType;
+  from: string | null;
   /** Alleen bij contact leggen */
   codename?: string;
   candidates?: string[];
@@ -41,10 +42,10 @@ export interface MeView {
   chips: number | null;
   /** Openstaande missies, nieuwste eerst */
   missions: MissionView[];
-  finished: { type: MissionType; known: boolean; beatenBy: string | null }[];
+  finished: { type: MissionType; note: string | null }[];
   known: { name: string; codename: string }[];
   /** Berichten aan iedereen, nieuwste eerst */
-  pings: { id: string; at: number; text: string }[];
+  pings: { id: string; at: number; text: string; from: string | null }[];
   notes: string[];
   log: { at: number; text: string }[];
   guests: string[];
@@ -66,7 +67,7 @@ export type CardView =
   | { kind: "vault"; accounts: { id: string; name: string }[]; visitors: Visitor[]; trace: Trace | null }
   | { kind: "toast"; owner: string; left: number }
   | {
-      kind: "place"; name: string; action: PlaceAction; text: string; notices: string[]; active: boolean;
+      kind: "place"; name: string; action: PlaceAction; text: string; sentences: string[]; notices: string[]; active: boolean;
       visitors: Visitor[];
       trace: Trace | null;
       button: string | null; cost: number; againAt: number | null; chipAt: number | null;
@@ -75,7 +76,7 @@ export type CardView =
       elsewhere: { code: string; name: string }[];
       busy: { name: string; count: number }[];
     }
-  | { kind: "secret"; found: string; first: boolean };
+  | { kind: "secret"; story: string | null; found: string; first: boolean };
 
 export interface PlayerResponse {
   me: MeView | null;
@@ -83,17 +84,19 @@ export interface PlayerResponse {
   message: string | null;
   /** Openbare sleutel waarmee de browser zich voor meldingen aanmeldt */
   pushKey: string;
+  texts: { sender: string; title: string; intro: string; quiet: string; talk: string[]; end: string };
   /** Alleen direct na aanmelden of herstellen */
   token?: string;
 }
 
 export interface AdminView {
   now: number;
+  texts: Record<TextKey, string>;
   /** Alleen van testspelers krijgt de beheerder een sleutel */
   testers: { name: string; token: string }[];
   cards: {
     code: string; kind: CardKind; number: number; written: boolean;
-    place: string; content: SecretContent; name?: string; action?: PlaceAction; enabled?: boolean; owner: string | null;
+    place: string; content: SecretContent; name?: string; action?: PlaceAction; enabled?: boolean; story?: string; owner: string | null;
   }[];
   game: null | {
     talk: boolean; wave: number; hintMinutes: number;

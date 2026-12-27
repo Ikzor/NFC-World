@@ -11,8 +11,8 @@ self.addEventListener("push", (e) => {
     data = e.data.json();
   } catch { /* dan een algemene tekst */ }
   e.waitUntil(Promise.all([
-    self.registration.showNotification("Bericht van de Dienst", {
-      body: data.text ?? "Er is nieuws. Open het spel.",
+    self.registration.showNotification(data.title ?? "Er is nieuws", {
+      body: data.text ?? "Open het spel.",
       tag: data.id, icon: "/icon-192.png", badge: "/badge.png", vibrate: [200, 100, 200],
     }),
     pages().then((all) => all.forEach((c) => c.postMessage("ping"))),

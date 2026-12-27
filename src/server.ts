@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, recordPush, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, publicTexts, recordPush, recover, releasePings, reportGone, scan,
   setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
 import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
@@ -42,7 +42,7 @@ function placeMove(b: Body): PlaceMove {
   const what = str(b, "what");
   switch (what) {
     case "use": case "wipe": case "collect": return { what };
-    case "letter": return { what, sentence: num(b, "sentence"), about: str(b, "about") };
+    case "letter": return { what, sentence: str(b, "sentence"), about: str(b, "about") };
     case "peek": return { what, place: str(b, "place") };
     case "bet": {
       const color = str(b, "color");
@@ -96,8 +96,8 @@ export class World extends DurableObject<Env> {
 
     const lane = async () => {
       for (let job = batch.shift(); job; job = batch.shift()) {
-        const { pingId, text, sub } = job;
-        const result = await sendPush(sub, JSON.stringify({ id: pingId, text }), await this.authorization(sub.endpoint));
+        const { pingId, text, from, sub } = job;
+        const result = await sendPush(sub, JSON.stringify({ id: pingId, title: `Bericht van ${from}`, text }), await this.authorization(sub.endpoint));
         // Tijdens het versturen speelt iedereen door, dus steeds opnieuw laden
         const latest = this.load();
         recordPush(latest, pingId, sub.endpoint, result);
@@ -145,7 +145,7 @@ export class World extends DurableObject<Env> {
         this.ctx.storage.kv.put("origin", origin);
         await this.planPings(world);
       }
-      return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey }, { headers: { "cache-control": "no-store" } });
+      return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey, texts: publicTexts(world) }, { headers: { "cache-control": "no-store" } });
     } catch (e) {
       if (e instanceof GameError) return Response.json({ error: e.message }, { status: 409 });
       if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
@@ -195,10 +195,15 @@ export class World extends DurableObject<Env> {
       }
       case "addPlaces": admin.addPlaces(w, ctx); break;
       case "addPlace": admin.addPlace(w, str(b, "name"), str(b, "action"), ctx); break;
-      case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true); break;
+      case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true, str(b, "story")); break;
       case "deleteCard": admin.deleteCard(w, str(b, "code")); break;
       case "setWritten": admin.setWritten(w, str(b, "code"), b.written === true); break;
-      case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content")); break;
+      case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content"), str(b, "story")); break;
+      case "setTexts": {
+        if (!b.texts || typeof b.texts !== "object") throw new HttpError(400, "Ongeldige invoer.");
+        admin.setTexts(w, b.texts as Record<string, unknown>);
+        break;
+      }
       case "newGame": admin.newGame(w, num(b, "hintMinutes"), ctx); break;
       case "addPing": {
         const kind = str(b, "kind");
@@ -218,8 +223,8 @@ export class World extends DurableObject<Env> {
     return admin.view(w, ctx);
   }
 
-  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): Omit<PlayerResponse, "pushKey"> {
-    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): Omit<PlayerResponse, "pushKey"> =>
+  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): Omit<PlayerResponse, "pushKey" | "texts"> {
+    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): Omit<PlayerResponse, "pushKey" | "texts"> =>
       ({ me: p && meView(w, p, ctx), card, message });
 
     if (action === "join") {
