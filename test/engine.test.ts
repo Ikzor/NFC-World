@@ -1,10 +1,14 @@
 import { describe, expect, test } from "vitest";
 import {
-  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackVault, emptyWorld, join, meView, missionOf, openAccount, phaseOf, recover, reportGone, scan,
-  setPresent, type Ctx, type Player, type WorldState,
+  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackVault, emptyWorld, join, meView, openAccount, recover, releasePings, reportGone, scan,
+  setPresent, toastWith, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 
 const MIN = 60_000;
+/** De missies van de laatste ping */
+const missionOf = (game: NonNullable<WorldState["game"]>, id: string) => game.missions.find((m) => m.wave === game.wave && m.playerId === id);
+const ping = (w: WorldState, ctx: Ctx, kind: "mission" | "hint" = "mission") => admin.addPing(w, { kind, text: "", at: null, repeat: null }, ctx);
+const viewOf = (w: WorldState, p: Player, ctx: Ctx) => meView(w, p, ctx).missions[0]!;
 function seeded(seed: number): Ctx {
   let s = seed;
   return {
@@ -24,7 +28,7 @@ function setup(n = 5, seed = 1, places = false) {
   admin.createSet(w, n, ctx);
   for (const c of w.cards.filter((c) => c.kind === "secret")) admin.setSecret(w, c.code, `plek ${c.number}`, c.content);
   if (places) admin.addPlaces(w, ctx);
-  admin.newGame(w, 30, 10, ctx);
+  admin.newGame(w, 10, ctx);
   const gameCard = w.cards.find((c) => c.kind === "game")!.code;
   const players = Array.from({ length: n }, (_, i) => addPlayer(w, gameCard, `Speler ${i + 1}`, ctx));
   return { w, ctx, players, gameCard, game: w.game! };
@@ -42,7 +46,7 @@ const vaultCode = (w: WorldState) => w.cards.find((c) => c.kind === "vault")!.co
 /** Zoekt een verdeling met een jager van beide soorten op hetzelfde contact */
 function duel() {
   const s = setup();
-  admin.startRound(s.w, 1, s.ctx);
+  ping(s.w, s.ctx);
   s.players.forEach((p) => meView(s.w, p, s.ctx));
   const a = s.game.missions.find((m) => m.type === "contact")!;
   const b = s.game.missions.find((m) => m.type === "intercept" && m.contactId === a.contactId)!;
@@ -61,10 +65,10 @@ test("een set voor 5 spelers is 9 kaartjes en aanvullen laat codes staan", () =>
   expect(w.cards.map((c) => c.code)).toEqual(expect.arrayContaining(codes));
 });
 
-test("5 spelers: 2 keer contact, 2 keer onderscheppen, 1 keer zoeken, in elke ronde", () => {
+test("5 spelers: 2 keer contact, 2 keer onderscheppen, 1 keer zoeken", () => {
   for (let seed = 0; seed < 200; seed++) {
     const { w, ctx, players, game } = setup(5, seed);
-    admin.startRound(w, 1, ctx);
+    ping(w, ctx);
     players.forEach((p) => meView(w, p, ctx));
     expect(game.missions.map((m) => m.type).sort()).toEqual(["contact", "contact", "intercept", "intercept", "search"]);
   }
@@ -76,37 +80,37 @@ test.each([2, 3, 4, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke op
     const { w, ctx, players, gameCard, game } = setup(n, seed, seed % 2 === 1);
     for (let round = 1; round <= 3; round++) {
       players.forEach((p) => setPresent(w, p, true, ctx));
-      admin.startRound(w, round, ctx);
+      ping(w, ctx);
       for (let step = 0; step < n * 3; step++) {
         const p = players[Math.floor(ctx.rand() * players.length)]!;
         const r = ctx.rand();
         if (r < 0.1) setPresent(w, p, !p.present, ctx);
         else if (r < 0.15 && players.length < n + 3) players.push(addPlayer(w, gameCard, `Laat ${players.length}`, ctx));
-        else if (r < 0.2) { try { reportGone(w, p, ctx); } catch { /* mag niet altijd */ } }
+        else if (r < 0.2) { try { reportGone(w, p, missionOf(game, p.id)?.id ?? "", ctx); } catch { /* mag niet altijd */ } }
         else if (r < 0.5 && seed % 2 === 1) scan(w, p, w.cards.filter((c) => c.kind === "place")[Math.floor(ctx.rand() * 8)]!.code, ctx);
         else meView(w, p, ctx);
         ctx.now += 10_000;
         const withPass = new Set(w.cards.filter((c) => c.kind === "pass").map((c) => game.owners[c.code]));
         for (const m of game.missions) {
-          if (m.round !== round || m.done) continue;
+          if (m.done) continue;
           if (m.targetId && !players.find((x) => x.id === m.targetId)?.present) problems.push(`avond ${seed}: doelwit is weg`);
           if (!m.contactId) continue;
           const contact = players.find((x) => x.id === m.contactId);
           const good = contact?.present && contact.id !== m.playerId && withPass.has(contact.id)
             && !m.candidates.includes(m.playerId) && (m.type === "intercept" || m.candidates.includes(contact.id));
-          if (!good) problems.push(`avond ${seed}, ronde ${round}, stap ${step}`);
+          if (!good) problems.push(`avond ${seed}, ping ${round}, stap ${step}`);
         }
       }
-      ctx.now = game.roundEndsAt;
+      ctx.now += 30 * MIN;
     }
-    const all = game.players.flatMap((p) => Object.values(p.codenames));
+    const all = game.players.map((p) => p.codename);
     if (new Set(all).size !== all.length) problems.push(`avond ${seed}: dubbele codenaam`);
   }
   expect(problems).toEqual([]);
 });
 
 describe("kleine groepen", () => {
-  test.each([[2, 6], [3, 7], [4, 8]])("%i spelers: %i kaartjes, iedereen heeft elke ronde een haalbare opdracht", (n, cards) => {
+  test.each([[2, 6], [3, 7], [4, 8]])("%i spelers: %i kaartjes, elke missie is haalbaar, en de eerste komt altijd", (n, cards) => {
     const problems: string[] = [];
     const seen = new Set<string>();
     for (let seed = 0; seed < 200; seed++) {
@@ -115,16 +119,17 @@ describe("kleine groepen", () => {
       if (w.cards.length !== cards + (places ? 8 : 0)) problems.push(`${w.cards.length} kaartjes`);
       if (seed % 4 < 2) for (const c of w.cards) c.place = ""; // zonder raadsels
       for (const round of [1, 2, 3]) {
-        admin.startRound(w, round, ctx);
+        ping(w, ctx);
         for (const p of players) {
           if (places) scan(w, p, w.cards.find((c) => c.kind === "place")!.code, ctx);
-          const m = meView(w, p, ctx).mission;
-          if (!m) { problems.push(`avond ${seed}, ronde ${round}: geen opdracht`); continue; }
+          meView(w, p, ctx);
+          const m = missionOf(game, p.id);
+          if (!m) { if (round === 1) problems.push(`avond ${seed}, ping ${round}: geen missie`); continue; }
           seen.add(m.type);
-          if (m.type === "contact" && m.candidates!.length < 2) problems.push(`avond ${seed}: niets te raden`);
+          if (m.type === "contact" && m.candidates.length < 2) problems.push(`avond ${seed}: niets te raden`);
           if (m.type === "toast" && n < 4) problems.push(`avond ${seed}: te weinig gasten om te proosten`);
         }
-        ctx.now = game.roundEndsAt;
+        ctx.now += 30 * MIN;
       }
     }
     expect(problems).toEqual([]);
@@ -135,57 +140,61 @@ describe("kleine groepen", () => {
   test("2 spelers: de kluis geeft de codenaam, daarna de pas", () => {
     const { w, ctx, players } = setup(2);
     const [a, b] = players as [Player, Player];
-    admin.startRound(w, 1, ctx);
-    expect(meView(w, a, ctx).mission!.type).toBe("intercept");
+    ping(w, ctx);
+    expect(viewOf(w, a, ctx).type).toBe("intercept");
     const v = openAccount(w, a, vaultCode(w), b.id, ctx);
     if (v.kind !== "account") throw new Error();
     crackVault(w, a, vaultCode(w), b.id, { answer: v.options.find((o) => Object.values(b.cover).includes(o))! }, ctx);
     answerPass(w, a, passOf(w, b), meView(w, a, ctx).known[0]!.codename, ctx);
-    expect([a.score, b.score]).toEqual([3, 1]);
+    expect([a.chips, b.chips]).toEqual([3, 3]);
+    expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", known: false, beatenBy: null }] });
   });
 
   test("2 spelers: de ander duwt je uit de bezoekerslijst", () => {
     const { w, ctx, players, game } = setup(2, 1, true);
     const [a, b] = players as [Player, Player];
-    admin.startRound(w, 1, ctx);
+    ping(w, ctx);
     const [x, y, z] = w.cards.filter((c) => c.kind === "place").map((c) => c.code) as [string, string, string];
-    game.missions.push({ round: 1, playerId: a.id, type: "regular", contactId: null, candidates: [], secretCode: null,
-      assignedAt: ctx.now, bonusHints: 0, reportedGone: false, done: false, points: 0, places: [x, y, z] });
+    game.missions.push({ id: "m", wave: 1, playerId: a.id, type: "regular", contactId: null, candidates: [], secretCode: null,
+      assignedAt: ctx.now, bonusHints: 0, reportedGone: false, done: false, places: [x, y, z] });
     const go = (p: Player, code: string) => { ctx.now += 1000; scan(w, p, code, ctx); };
     go(a, x); go(b, x); go(a, y); go(a, z);
-    expect(a.score).toBe(0);
+    expect(a.chips).toBe(2);
     go(a, x);
-    expect(a.score).toBe(2);
+    expect(a.chips).toBe(3);
   });
 });
 
 describe("pas scannen", () => {
-  test("eerste krijgt 3, tweede 1, contact 1", () => {
+  test("de eerste krijgt een fiche en een feit, de tweede een lege envelop", () => {
     const { w, ctx, hunter, rival, contact } = duel();
     const pass = passOf(w, contact);
-    const name = contact.codenames[1]!;
+    const name = contact.codename;
     expect(answerPass(w, rival, pass, "Foutnaam", ctx)).toMatch(/klopt niet/);
-    answerPass(w, rival, pass, ` ${name.toUpperCase()} `, ctx);
-    expect(meView(w, hunter, ctx).mission!.rivalWasFirst).toBe(true);
-    answerPass(w, hunter, pass, name, ctx);
-    answerPass(w, hunter, pass, name, ctx);
-    expect([rival.score, hunter.score, contact.score]).toEqual([3, 1, 1]);
+    expect(answerPass(w, rival, pass, ` ${name.toUpperCase()} `, ctx)).toMatch(/gelukt/);
+    expect(answerPass(w, hunter, pass, name, ctx)).toContain(rival.codename);
+    expect(answerPass(w, hunter, pass, name, ctx)).toMatch(/kennen elkaar al/);
+    expect([rival.chips, hunter.chips, contact.chips]).toEqual([3, 2, 4]);
+    expect([rival.notes.length, hunter.notes.length]).toEqual([1, 0]);
+    expect(meView(w, hunter, ctx).known).toEqual([{ name: contact.name, codename: name }]);
   });
   test("na drie fouten even dicht", () => {
     const { w, ctx, rival, contact } = duel();
     const pass = passOf(w, contact);
     for (let i = 0; i < 3; i++) answerPass(w, rival, pass, "fout", ctx);
-    expect(() => answerPass(w, rival, pass, contact.codenames[1]!, ctx)).toThrow(/Te vaak/);
+    expect(() => answerPass(w, rival, pass, contact.codename, ctx)).toThrow(/Te vaak/);
     ctx.now += 6 * MIN;
-    expect(answerPass(w, rival, pass, contact.codenames[1]!, ctx)).toMatch(/eerste/);
+    expect(answerPass(w, rival, pass, contact.codename, ctx)).toMatch(/gelukt/);
   });
-  test("zonder opdracht geen punten, buiten een ronde niets", () => {
-    const { w, ctx, players, game, contact } = duel();
-    const other = players.find((p) => p !== contact && missionOf(game, p.id)!.contactId !== contact.id)!;
-    expect(answerPass(w, other, passOf(w, contact), contact.codenames[1]!, ctx)).toMatch(/geen opdracht/);
-    expect(other.score).toBe(0);
-    ctx.now = game.roundEndsAt;
-    expect(() => answerPass(w, other, passOf(w, contact), "x", ctx)).toThrow(/geen ronde/);
+  test("vooruitlopen: aanspreken mag zonder missie, en telt mee als de missie komt", () => {
+    const { w, ctx, players, game } = setup(2);
+    const [a, b] = players as [Player, Player];
+    expect(answerPass(w, a, passOf(w, b), b.codename, ctx)).toMatch(/Nieuw in je dossier/);
+    expect([a.chips, b.chips]).toEqual([2, 3]);
+    ping(w, ctx);
+    expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", known: true }] });
+    expect(a.chips).toBe(3);
+    expect(game.missions).toHaveLength(1);
   });
 });
 
@@ -199,7 +208,7 @@ describe("kluis", () => {
     expect(new Set(view.options).size).toBe(4);
     const right = view.options.find((o) => Object.values(contact.cover).includes(o))!;
     crackVault(w, rival, code, contact.id, { answer: right }, ctx);
-    expect(openAccount(w, rival, code, contact.id, ctx)).toMatchObject({ codename: contact.codenames[1] });
+    expect(openAccount(w, rival, code, contact.id, ctx)).toMatchObject({ codename: contact.codename });
     expect(contact.log[0]!.text).not.toContain(rival.name);
   });
   test("fout antwoord sluit 15 minuten en verraadt de dader; loper werkt dan nog", () => {
@@ -209,7 +218,6 @@ describe("kluis", () => {
     if (view.kind !== "account") throw new Error();
     const wrong = view.options.find((o) => !Object.values(contact.cover).includes(o))!;
     crackVault(w, rival, code, contact.id, { answer: wrong }, ctx);
-    expect(contact.score).toBe(1);
     expect(contact.log[0]!.text).toContain(rival.name);
     expect(() => crackVault(w, rival, code, contact.id, { answer: wrong }, ctx)).toThrow(/dicht/);
     expect(() => crackVault(w, rival, code, contact.id, "picklock", ctx)).toThrow(/geen loper/);
@@ -228,31 +236,32 @@ test("algemene kluis: iedereen kiest een account, ook met oude persoonlijke klui
     const view = scan(w, players[0]!, code, ctx);
     if (view.kind !== "vault") throw new Error();
     expect(view.accounts.map((a) => a.name)).toEqual(players.slice(1).map((p) => p.name));
-    expect(JSON.stringify(view)).not.toContain(contact.codenames[1]);
+    expect(JSON.stringify(view)).not.toContain(contact.codename);
   }
   expect(() => openAccount(w, players[0]!, old, players[0]!.id, ctx)).toThrow(/eigen account/);
   admin.deleteCard(w, old);
 });
 
-test("geheime kaart: zoekopdracht 2 punten, inhoud één keer", () => {
+test("geheime kaart: missie gelukt, inhoud één keer", () => {
   const { w, ctx, players, game } = duel();
   const m = game.missions.find((x) => x.type === "search")!;
   const p = players.find((x) => x.id === m.playerId)!;
   expect(scan(w, p, m.secretCode!, ctx)).toMatchObject({ first: true });
-  expect(p.score).toBe(2);
-  const kit = [p.picklocks, p.notes.length];
+  expect(m.done).toBe(true);
+  const kit = [p.chips, p.picklocks, p.notes.length];
+  expect(p.chips).toBe(3);
   expect(scan(w, p, m.secretCode!, ctx)).toMatchObject({ first: false });
-  expect([p.score, p.picklocks, p.notes.length]).toEqual([2, ...kit]);
+  expect([p.chips, p.picklocks, p.notes.length]).toEqual(kit);
 });
 
 test("extra hint na 10 minuten", () => {
   const { w, ctx, hunter, rival, contact } = duel();
-  expect(meView(w, hunter, ctx).mission!.facts).toHaveLength(1);
-  expect(meView(w, rival, ctx).mission!.hints).toHaveLength(0);
+  expect(viewOf(w, hunter, ctx).facts).toHaveLength(1);
+  expect(viewOf(w, rival, ctx).hints).toHaveLength(0);
   ctx.now += 10 * MIN;
-  expect(meView(w, hunter, ctx).mission!.facts).toHaveLength(2);
-  expect(meView(w, rival, ctx).mission!.hints).toHaveLength(1);
-  expect(JSON.stringify(meView(w, rival, ctx))).not.toContain(contact.codenames[1]);
+  expect(viewOf(w, hunter, ctx).facts).toHaveLength(2);
+  expect(viewOf(w, rival, ctx).hints).toHaveLength(1);
+  expect(JSON.stringify(meView(w, rival, ctx))).not.toContain(contact.codename);
 });
 
 test("vertrekt het contact, dan krijgen beide jagers samen een nieuw contact", () => {
@@ -263,16 +272,60 @@ test("vertrekt het contact, dan krijgen beide jagers samen een nieuw contact", (
   expect(a.contactId).toBe(b.contactId);
 });
 
-test("rondes: niet overslaan bij dubbel tikken, einde na ronde 3 toont identiteiten", () => {
-  const { w, ctx, game, players } = setup();
-  admin.startRound(w, 1, ctx);
-  expect(() => admin.startRound(w, 1, ctx)).toThrow(/al gestart/);
-  expect(phaseOf(game, game.roundEndsAt)).toBe("break");
-  admin.startRound(w, 2, ctx);
-  admin.startRound(w, 3, ctx);
-  expect(meView(w, players[0]!, ctx).results).toBeNull();
-  ctx.now = game.roundEndsAt;
-  expect(meView(w, players[0]!, ctx).results![0]!.codenames).toHaveLength(3);
+describe("missies en hints per ping", () => {
+  test("geen ping, geen missie; oude missies en de codenaam blijven staan", () => {
+    const { w, ctx, players } = setup();
+    const p = players[0]!;
+    const name = p.codename;
+    expect(meView(w, p, ctx).missions).toEqual([]);
+    ping(w, ctx);
+    const first = viewOf(w, p, ctx).id;
+    ctx.now += 5 * 60 * MIN;
+    ping(w, ctx);
+    expect(meView(w, p, ctx).missions.map((m) => m.id)).toContain(first);
+    expect(meView(w, p, ctx).missions).toHaveLength(2);
+    expect(meView(w, p, ctx).codename).toBe(name);
+  });
+  test("wie later komt, krijgt meteen een missie", () => {
+    const { w, ctx, gameCard } = setup();
+    ping(w, ctx);
+    expect(meView(w, addPlayer(w, gameCard, "Laat", ctx), ctx).missions).toHaveLength(1);
+  });
+  test("hintping: liefst een raadsel dat bijna niemand vond, nooit twee keer hetzelfde", () => {
+    const { w, ctx, players } = setup();
+    const [one, two] = w.cards.filter((c) => c.kind === "secret");
+    scan(w, players[1]!, one!.code, ctx);
+    ping(w, ctx, "hint");
+    expect(players[0]!.notes[0]).toContain(two!.place);
+    ping(w, ctx, "hint");
+    expect(players[0]!.notes[0]).toContain(one!.place);
+    ping(w, ctx, "hint");
+    expect(new Set(players[0]!.notes).size).toBe(3);
+    expect(w.game!.wave).toBe(0);
+  });
+  test("herhalen: om de zoveel minuten, zonder inhaalslag, en klaar is klaar", () => {
+    const { w, ctx } = setup();
+    admin.addPing(w, { kind: "mission", text: "", at: null, repeat: { minutes: 60, left: 2 } }, ctx);
+    const next = () => w.game!.pings.filter((p) => !p.sent);
+    expect(next().map((p) => p.at)).toEqual([ctx.now + 60 * MIN]);
+    ctx.now += 200 * MIN;
+    releasePings(w, ctx);
+    expect(w.game!.wave).toBe(2);
+    expect(next()).toHaveLength(1);
+    expect(next()[0]!.at).toBeGreaterThan(ctx.now);
+    ctx.now += 60 * MIN;
+    releasePings(w, ctx);
+    expect([w.game!.wave, next().length]).toEqual([3, 0]);
+    expect(() => admin.addPing(w, { kind: "mission", text: "", at: null, repeat: { minutes: 1, left: 2 } }, ctx)).toThrow(/minstens 5/);
+  });
+  test("napraten: geplande pings vervallen, scannen kan gewoon door", () => {
+    const { w, ctx, players } = setup();
+    admin.addPing(w, { kind: "mission", text: "", at: ctx.now + MIN, repeat: null }, ctx);
+    admin.setTalk(w, true);
+    expect(w.game!.pings).toEqual([]);
+    expect(meView(w, players[0]!, ctx).talk).toBe(true);
+    expect(answerPass(w, players[0]!, passOf(w, players[1]!), players[1]!.codename, ctx)).toMatch(/klopt/);
+  });
 });
 
 test("aanmelden: naam uniek, alleen via gamekaart, herstelcode werkt", () => {
@@ -284,18 +337,18 @@ test("aanmelden: naam uniek, alleen via gamekaart, herstelcode werkt", () => {
 
 test("beheer ziet geen codenamen, zodat de beheerder kan meespelen", () => {
   const { w, ctx, contact } = duel();
-  expect(JSON.stringify(admin.view(w, ctx))).not.toContain(contact.codenames[1]);
+  expect(JSON.stringify(admin.view(w, ctx))).not.toContain(contact.codename);
 });
 
 test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van testspelers", () => {
   const ctx = seeded(1);
   const w = emptyWorld();
   admin.createSet(w, 5, ctx);
-  admin.newGame(w, 30, 10, ctx);
+  admin.newGame(w, 10, ctx);
   admin.addTesters(w, 4, ctx);
   admin.addTesters(w, 4, ctx);
   const me = addPlayer(w, w.cards.find((c) => c.kind === "game")!.code, "Ruben", ctx);
-  admin.startRound(w, 1, ctx);
+  ping(w, ctx);
   expect(w.game!.players.map((p) => meView(w, p, ctx).hasPass)).toEqual(Array(5).fill(true));
   const view = admin.view(w, ctx);
   expect(view.testers).toHaveLength(4);
@@ -305,21 +358,21 @@ test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van t
 describe("locaties", () => {
   const start = (n = 5) => {
     const s = setup(n, 1, true);
-    admin.startRound(s.w, 1, s.ctx);
+    ping(s.w, s.ctx);
     const at = (action: string) => s.w.cards.find((c) => c.action === action)!.code;
     const go = (p: Player, action: string) => {
       const v = scan(s.w, p, at(action), s.ctx);
       if (v.kind !== "place") throw new Error();
       return v;
     };
-    const code = (p: Player) => p.codenames[1]!;
+    const code = (p: Player) => p.codename;
     return { ...s, at, go, code };
   };
   const give = (s: ReturnType<typeof start>, p: Player, mission: object) => {
     s.game.missions = s.game.missions.filter((m) => m.playerId !== p.id);
     s.game.missions.push({
-      round: 1, playerId: p.id, type: "regular", contactId: null, candidates: [], secretCode: null,
-      assignedAt: s.ctx.now, bonusHints: 0, reportedGone: false, done: false, points: 0, ...mission,
+      id: "m", wave: 1, playerId: p.id, type: "regular", contactId: null, candidates: [], secretCode: null,
+      assignedAt: s.ctx.now, bonusHints: 0, reportedGone: false, done: false, ...mission,
     });
   };
 
@@ -347,7 +400,7 @@ describe("locaties", () => {
     const [a, b] = s.players as [Player, Player];
     s.go(a, "stock");
     actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx);
-    expect(() => actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx)).toThrow(/deze ronde/);
+    expect(() => actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx)).toThrow(/nog niet/);
     s.go(a, "stock");
     expect(a.disguises).toBe(1);
     s.go(a, "coats");
@@ -373,13 +426,16 @@ describe("locaties", () => {
     expect(() => actAtPlace(s.w, p, s.at("roulette"), { what: "bet", color: "rood" }, s.ctx)).toThrow(/geen fiche/);
   });
 
-  test("tuin: samen binnen 2 minuten, één keer per ronde per paar", () => {
+  test("tuin: samen binnen 2 minuten, één keer per paar", () => {
     const s = start();
     const [a, b, c] = s.players as [Player, Player, Player];
     s.go(a, "meeting");
     s.go(b, "meeting");
     s.go(a, "meeting");
     expect([a.chips, b.chips]).toEqual([3, 3]);
+    ping(s.w, s.ctx);
+    s.go(a, "meeting");
+    expect(a.chips).toBe(3);
     s.ctx.now += 3 * MIN;
     s.go(c, "meeting");
     expect(c.chips).toBe(2);
@@ -400,7 +456,7 @@ describe("locaties", () => {
     s.go(p, "mailbox");
     actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: s.players[1]!.id }, s.ctx);
     expect(s.go(s.players[2]!, "mailbox").letter).toBe("Vertrouw Speler 2 niet.");
-    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: p.id }, s.ctx)).toThrow(/deze ronde/);
+    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: 0, about: p.id }, s.ctx)).toThrow(/nog niet/);
   });
 
   test("stamgast: drie lijsten tegelijk, waaronder de kluis", () => {
@@ -409,9 +465,9 @@ describe("locaties", () => {
     give(s, p, { type: "regular", places: [s.at("bar"), s.at("lab"), "vault"] });
     s.go(p, "bar");
     s.go(p, "lab");
-    expect(p.score).toBe(0);
+    expect(p.chips).toBe(2);
     scan(s.w, p, vaultCode(s.w), s.ctx);
-    expect(p.score).toBe(2);
+    expect(p.chips).toBe(3);
   });
 
   test("schaduw: alleen de laatste herkenbare plek is goed", () => {
@@ -421,45 +477,46 @@ describe("locaties", () => {
     s.ctx.now += 1000;
     s.go(target, "lab");
     give(s, p, { type: "shadow", targetId: target.id });
-    expect(answerShadow(s.w, p, s.at("bar"), s.ctx)).toMatch(/Nee/);
-    expect(() => answerShadow(s.w, p, s.at("lab"), s.ctx)).toThrow(/Wacht/);
+    expect(answerShadow(s.w, p, "m", s.at("bar"), s.ctx)).toMatch(/Nee/);
+    expect(() => answerShadow(s.w, p, "m", s.at("lab"), s.ctx)).toThrow(/Wacht/);
     s.ctx.now += 6 * MIN;
-    answerShadow(s.w, p, s.at("lab"), s.ctx);
-    expect(p.score).toBe(2);
+    answerShadow(s.w, p, "m", s.at("lab"), s.ctx);
+    expect(p.chips).toBe(3);
   });
 
   test("wachtwoord: pas punten na bevestiging door het doelwit", () => {
     const s = start();
     const [p, target, other] = s.players as [Player, Player, Player];
     give(s, p, { type: "word", targetId: target.id, word: "augurk" });
-    claimWord(s.w, p, s.ctx);
-    expect(p.score).toBe(0);
-    expect(meView(s.w, target, s.ctx).confirm).toEqual([{ id: p.id, name: p.name, word: "augurk" }]);
-    expect(() => confirmWord(s.w, other, p.id, true, s.ctx)).toThrow();
-    confirmWord(s.w, target, p.id, true, s.ctx);
-    expect(p.score).toBe(2);
+    claimWord(s.w, p, "m");
+    expect(p.chips).toBe(2);
+    expect(meView(s.w, target, s.ctx).confirm).toEqual([{ id: "m", name: p.name, word: "augurk" }]);
+    expect(() => confirmWord(s.w, other, "m", true, s.ctx)).toThrow();
+    confirmWord(s.w, target, "m", true, s.ctx);
+    expect(p.chips).toBe(3);
   });
 
   test("proost: drie passen binnen twee minuten", () => {
     const s = start();
     const [p, ...rest] = s.players as [Player, ...Player[]];
     give(s, p, { type: "toast", word: "ridder Rookworst", toasts: {} });
-    scan(s.w, p, passOf(s.w, rest[0]!), s.ctx);
+    expect(scan(s.w, p, passOf(s.w, rest[0]!), s.ctx)).toMatchObject({ kind: "pass", toast: "ridder Rookworst" });
+    toastWith(s.w, p, passOf(s.w, rest[0]!), s.ctx);
     s.ctx.now += 3 * MIN;
-    scan(s.w, p, passOf(s.w, rest[1]!), s.ctx);
-    scan(s.w, p, passOf(s.w, rest[1]!), s.ctx);
-    expect(scan(s.w, p, passOf(s.w, rest[2]!), s.ctx)).toMatchObject({ kind: "toast", left: 1 });
-    scan(s.w, p, passOf(s.w, rest[3]!), s.ctx);
-    expect(p.score).toBe(2);
+    toastWith(s.w, p, passOf(s.w, rest[1]!), s.ctx);
+    toastWith(s.w, p, passOf(s.w, rest[1]!), s.ctx);
+    expect(toastWith(s.w, p, passOf(s.w, rest[2]!), s.ctx).card).toMatchObject({ kind: "toast", left: 1 });
+    toastWith(s.w, p, passOf(s.w, rest[3]!), s.ctx);
+    expect(p.chips).toBe(3);
   });
 
   test("een andere opdracht mag één keer", () => {
     const s = start();
     const p = s.players[0]!;
     give(s, p, { type: "toast", word: "x", toasts: {} });
-    reportGone(s.w, p, s.ctx);
+    reportGone(s.w, p, missionOf(s.game, p.id)!.id, s.ctx);
     expect(missionOf(s.game, p.id)!.type).not.toBe("toast");
-    expect(() => reportGone(s.w, p, s.ctx)).toThrow(/één keer/);
+    expect(() => reportGone(s.w, p, missionOf(s.game, p.id)!.id, s.ctx)).toThrow(/één keer/);
   });
 
   test("alle nieuwe opdrachten komen voor, en zonder locaties geen enkele", () => {
@@ -468,7 +525,7 @@ describe("locaties", () => {
       for (let seed = 0; seed < 40; seed++) {
         const s = setup(5, seed, places);
         for (const round of [1, 2, 3]) {
-          admin.startRound(s.w, round, s.ctx);
+          ping(s.w, s.ctx);
           if (places) scan(s.w, s.players[0]!, s.w.cards.find((c) => c.kind === "place")!.code, s.ctx);
           s.players.forEach((p) => meView(s.w, p, s.ctx));
         }
@@ -491,12 +548,34 @@ describe("locaties", () => {
     expect(() => admin.setPlace(s.w, s.at("stock"), "", "stock", true)).toThrow(/naam/);
   });
 
-  test("een spel uit een oudere versie blijft werken", () => {
+  test("na een halfuur mag een actie weer", () => {
     const s = start();
-    const old = JSON.parse(JSON.stringify(s.w));
-    for (const k of ["visits", "letters", "meets"]) delete old.game[k];
-    for (const p of old.game.players) for (const k of ["chips", "disguises", "chipAt", "used"]) delete p[k];
-    const w = upgrade(old);
-    expect(scan(w, w.game!.players[0]!, s.at("bar"), s.ctx)).toMatchObject({ kind: "place", active: true });
+    const p = s.players[0]!;
+    s.go(p, "stock");
+    actAtPlace(s.w, p, s.at("stock"), { what: "use" }, s.ctx);
+    expect(s.go(p, "stock").againAt).toBe(s.ctx.now + 30 * MIN);
+    s.ctx.now += 30 * MIN;
+    expect(s.go(p, "stock").againAt).toBeNull();
+    actAtPlace(s.w, p, s.at("stock"), { what: "use" }, s.ctx);
+    expect(p.disguises).toBe(2);
   });
+});
+
+test("een lopend spel uit de tijd van de rondes gaat door zonder rondes", () => {
+  const s = setup();
+  const old = JSON.parse(JSON.stringify(s.w));
+  const g = old.game;
+  for (const k of ["wave", "talk", "vaultQuestions", "visits", "letters", "meets", "pings", "push"]) delete g[k];
+  Object.assign(g, { round: 2, roundEndsAt: 5, roundMinutes: 30, finished: false, vaultOptions: {}, missions: [{ round: 1, playerId: "x" }] });
+  for (const p of g.players) {
+    for (const k of ["codename", "met", "chips", "disguises", "chipAt", "used"]) delete p[k];
+    Object.assign(p, { score: 4, cracked: ["1:abc"], codenames: { 1: `Een${p.name}`, 2: `Twee${p.name}` } });
+  }
+  const w = upgrade(old, s.ctx);
+  const p = w.game!.players[0]!;
+  const me = meView(w, p, s.ctx);
+  expect(me).toMatchObject({ codename: "TweeSpeler 1", hasPass: true, known: [] });
+  expect(me.missions).toHaveLength(1);
+  expect(JSON.stringify(w)).not.toMatch(/score|round/);
+  expect(upgrade(w, s.ctx)).toBe(w);
 });

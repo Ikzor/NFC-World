@@ -24,6 +24,6 @@ export function judgeTag(tag: TagInfo, view: AdminView, origin: string): Verdict
   const code = url.pathname.match(/^\/k\/([a-z0-9]+)$/)?.[1];
   const card = view.cards.find((c) => c.code === code) ?? null;
   if (!code || (!card && url.origin !== origin)) return { kind: "foreign" };
-  const running = view.game !== null && view.game.phase !== "finished";
+  const running = view.game !== null && !view.game.talk;
   return card && running ? { kind: "active", card } : { kind: "inactive", card };
 }

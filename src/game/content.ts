@@ -48,38 +48,39 @@ export const PLACES: Record<PlaceAction, {
   /** Knoptekst van de gewone actie; null als kijken genoeg is of de locatie eigen knoppen heeft */
   button: string | null;
   cost: number;
-  perRound: number | null;
+  /** Zoveel minuten wachten tussen twee keer; 0 is onbeperkt */
+  wait: number;
 }> = {
   bar: {
-    name: "De bar", label: "Geheim kopen", button: "Koop een geheim", cost: 1, perRound: null,
+    name: "De bar", label: "Geheim kopen", button: "Koop een geheim", cost: 1, wait: 0,
     text: "De barman hoort alles en onthoudt alleen wat geld oplevert.",
   },
   roulette: {
-    name: "De roulettetafel", label: "Fiches winnen", button: null, cost: 1, perRound: null,
+    name: "De roulettetafel", label: "Fiches winnen", button: null, cost: 1, wait: 0,
     text: "Eén keer per kwartier pak je een gratis fiche, of zet je er een in. Win je, dan krijg je er 2 terug.",
   },
   mailbox: {
-    name: "De WC", label: "Anonieme briefjes", button: null, cost: 0, perRound: 1,
+    name: "De WC", label: "Anonieme briefjes", button: null, cost: 0, wait: 30,
     text: "Hier zit een geheime brievenbus. Niemand ziet wie het briefje schreef.",
   },
   lab: {
-    name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, perRound: 1,
+    name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, wait: 30,
     text: "Tussen de pannen staat een laboratorium. Met een loper breek je in bij de kluis zonder vraag.",
   },
   meeting: {
-    name: "De tuin", label: "Samen een fiche verdienen", button: null, cost: 0, perRound: null,
-    text: "Ontmoetingsplek. Scan hier binnen 2 minuten met een ander, dan krijgen jullie allebei een fiche. Eén keer per ronde met dezelfde persoon.",
+    name: "De tuin", label: "Samen een fiche verdienen", button: null, cost: 0, wait: 0,
+    text: "Ontmoetingsplek. Scan hier binnen 2 minuten met een ander, dan krijgen jullie allebei een fiche. Eén keer per avond met dezelfde persoon.",
   },
   stock: {
-    name: "De schuur", label: "Vermomming halen", button: "Pak een vermomming", cost: 0, perRound: 1,
-    text: "Tussen de tuinstoelen ligt per ronde één vermomming klaar. Bij je volgende bezoek ergens anders laat je dan vanzelf een valse codenaam achter.",
+    name: "De schuur", label: "Vermomming halen", button: "Pak een vermomming", cost: 0, wait: 30,
+    text: "Tussen de tuinstoelen ligt elk halfuur een vermomming klaar. Bij je volgende bezoek ergens anders laat je dan vanzelf een valse codenaam achter.",
   },
   coats: {
-    name: "De kapstok", label: "Feit over een ander", button: "Zoek een aanwijzing", cost: 0, perRound: 1,
+    name: "De kapstok", label: "Feit over een ander", button: "Zoek een aanwijzing", cost: 0, wait: 30,
     text: "Agenten laten altijd iets slingeren. De echte jaszakken blijven dicht, dit gaat via je telefoon.",
   },
   balcony: {
-    name: "Het balkon", label: "Afluisteren waar het druk is", button: null, cost: 0, perRound: null,
+    name: "Het balkon", label: "Afluisteren waar het druk is", button: null, cost: 0, wait: 0,
     text: "Van hieruit hoor je waar het druk is. Dit telt de bezoekers van het laatste halfuur.",
   },
 };
@@ -97,13 +98,13 @@ export const LETTERS = [
   "{n} heeft hier net iets verstopt.",
 ];
 
-/** Woorden voor de opdracht Wachtwoord */
+/** Woorden voor de missie Wachtwoord */
 export const WORDS = [
   "pinguïn", "augurk", "trombone", "camping", "tandarts", "kameel", "vulkaan", "stofzuiger",
   "bowlingbaan", "flamingo", "zwembad", "paraplu", "rotonde", "accordeon",
 ];
 
-/** Verzonnen helden voor de opdracht Proost */
+/** Verzonnen helden voor de missie Proost */
 export const HEROES = [
   "kolonel Karnemelk", "tante Truus de Onverschrokken", "kapitein Kruimel", "ridder Rookworst",
   "professor Pantoffel", "gravin van Gangpad",

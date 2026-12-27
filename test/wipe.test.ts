@@ -13,11 +13,11 @@ test("alleen kaartjes van dit spel die niet meedoen zijn inactief", () => {
   const kind = (t: ReturnType<typeof tag>) => judgeTag(t, admin.view(w, ctx), O).kind;
 
   expect(kind(tag(link))).toBe("inactive"); // nog geen spel
-  admin.newGame(w, 30, 10, ctx);
+  admin.newGame(w, 10, ctx);
   expect(kind(tag(link))).toBe("active");
   expect(kind(tag(link.replace(O, "https://oud.example")))).toBe("active");
   expect(kind(tag(`${O}/k/verwijderd`))).toBe("inactive");
-  admin.finish(w);
+  admin.setTalk(w, true);
   expect(kind(tag(link))).toBe("inactive");
 
   expect(kind(tag("https://oud.example/k/onbekend"))).toBe("foreign");

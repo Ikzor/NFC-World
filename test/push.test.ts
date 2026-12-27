@@ -69,7 +69,7 @@ describe("berichten", () => {
     const ctx: Ctx = { now: 1_000_000, rand: () => (n = (n * 16807 + 11) % 2147483647) / 2147483647 };
     const w = emptyWorld();
     admin.createSet(w, 3, ctx);
-    admin.newGame(w, 30, 10, ctx);
+    admin.newGame(w, 10, ctx);
     const door = w.cards.find((c) => c.kind === "game")!.code;
     const players = ["A", "B", "C"].map((name) => join(w, door, name, ctx));
     players.forEach((p, i) => subscribePush(w, p, { ...RFC.sub, endpoint: `https://push/${i}` }));
@@ -79,7 +79,7 @@ describe("berichten", () => {
   test("meteen: iedereen die er is staat in de wachtrij, en ziet het ook op de pagina", () => {
     const { w, ctx, players } = setup();
     setPresent(w, players[2]!, false, ctx);
-    admin.addPing(w, " Hoi ", null, ctx);
+    admin.addPing(w, { kind: "text", text: " Hoi ", at: null, repeat: null }, ctx);
     expect(nextPing(w, ctx.now)).toBe(ctx.now);
     expect(meView(w, players[2]!, ctx).pings).toMatchObject([{ text: "Hoi" }]);
     const first = takePushes(w, 1);
@@ -96,17 +96,17 @@ describe("berichten", () => {
 
   test("op een tijdstip: pas dan zichtbaar, blijft staan bij een nieuw spel, en is te verwijderen", () => {
     const { w, ctx, players } = setup();
-    admin.addPing(w, "Later", ctx.now + 5 * MIN, ctx);
-    admin.addPing(w, "Eerder", ctx.now + 2 * MIN, ctx);
+    admin.addPing(w, { kind: "text", text: "Later", at: ctx.now + 5 * MIN, repeat: null }, ctx);
+    admin.addPing(w, { kind: "text", text: "Eerder", at: ctx.now + 2 * MIN, repeat: null }, ctx);
     expect(nextPing(w, ctx.now)).toBe(ctx.now + 2 * MIN);
     ctx.now += 3 * MIN;
-    releasePings(w, ctx.now);
+    releasePings(w, ctx);
     expect(meView(w, players[0]!, ctx).pings.map((p) => p.text)).toEqual(["Eerder"]);
-    admin.newGame(w, 30, 10, ctx);
+    admin.newGame(w, 10, ctx);
     expect(w.game!.pings.map((p) => p.text)).toEqual(["Later"]);
     admin.deletePing(w, w.game!.pings[0]!.id);
     expect(nextPing(w, ctx.now)).toBe(null);
-    expect(() => admin.addPing(w, "Te laat", ctx.now - 1, ctx)).toThrow(/toekomst/);
+    expect(() => admin.addPing(w, { kind: "text", text: "Te laat", at: ctx.now - 1, repeat: null }, ctx)).toThrow(/toekomst/);
   });
 
   test("een telefoon hoort bij één speler, een speler heeft hooguit drie telefoons", () => {
