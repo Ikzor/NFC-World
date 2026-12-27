@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, openAccount, recover, reportGone, scan,
-  setPresent, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, recordPush, recover, releasePings, reportGone, scan,
+  setPresent, subscribePush, takePushes, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
+import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
 
 interface Env {
@@ -54,11 +55,67 @@ const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 **
 
 const ATTEMPT_WINDOW = 10 * 60_000;
 const MAX_ATTEMPTS = 20;
+/** Het gratis plan staat 50 verzoeken per keer toe, en 6 tegelijk */
+const PUSH_BATCH = 40;
+const PUSH_PARALLEL = 6;
 
 /** Eén object houdt kaartjes en spel bij, dus twee scans tegelijk kunnen elkaar niet overschrijven. */
 export class World extends DurableObject<Env> {
   /** Foute wachtwoorden en herstelcodes per adres */
   private failures = new Map<string, { count: number; since: number }>();
+
+  private vapid?: Promise<VapidKeys>;
+  private vapidHeaders = new Map<string, { header: string; at: number }>();
+
+  /** De sleutels voor meldingen maakt de site zelf aan, één keer */
+  private vapidKeys(): Promise<VapidKeys> {
+    return this.vapid ??= (async () => {
+      const stored = this.ctx.storage.kv.get<VapidKeys>("vapid");
+      if (stored) return stored;
+      const fresh = await newVapidKeys();
+      this.ctx.storage.kv.put("vapid", fresh);
+      return fresh;
+    })();
+  }
+
+  private load = () => upgrade(this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld());
+
+  private async planPings(world: WorldState) {
+    const next = nextPing(world, Date.now());
+    if (next === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(next);
+  }
+
+  /** Verstuurt meldingen: meteen na de knop, of op het tijdstip dat klaarstaat. */
+  override async alarm() {
+    const world = this.load();
+    releasePings(world, Date.now());
+    const batch = takePushes(world, PUSH_BATCH);
+    this.ctx.storage.kv.put("world", world);
+
+    const lane = async () => {
+      for (let job = batch.shift(); job; job = batch.shift()) {
+        const { pingId, text, sub } = job;
+        const result = await sendPush(sub, JSON.stringify({ id: pingId, text }), await this.authorization(sub.endpoint));
+        // Tijdens het versturen speelt iedereen door, dus steeds opnieuw laden
+        const latest = this.load();
+        recordPush(latest, pingId, sub.endpoint, result);
+        this.ctx.storage.kv.put("world", latest);
+      }
+    };
+    await Promise.all(Array.from({ length: PUSH_PARALLEL }, lane));
+    await this.planPings(this.load());
+  }
+
+  private async authorization(endpoint: string): Promise<string> {
+    const { origin } = new URL(endpoint);
+    const known = this.vapidHeaders.get(origin);
+    if (known && Date.now() - known.at < 6 * 60 * 60_000) return known.header;
+    const site = this.ctx.storage.kv.get<string>("origin") ?? "https://workers.dev";
+    const header = await vapidHeader(endpoint, await this.vapidKeys(), site, Date.now());
+    this.vapidHeaders.set(origin, { header, at: Date.now() });
+    return header;
+  }
 
   override async fetch(request: Request): Promise<Response> {
     try {
@@ -71,6 +128,8 @@ export class World extends DurableObject<Env> {
       const ip = request.headers.get("cf-connecting-ip") ?? "local";
 
       if (path === "/api/admin/login") return Response.json(await this.login(body, ip));
+      const { publicKey } = await this.vapidKeys();
+      const { origin } = new URL(request.url);
       // Vanaf hier geen await meer: lezen, spelregel en opslaan zijn één stap
       const stored = this.ctx.storage.kv.get<WorldState>("world") ?? emptyWorld();
       const before = JSON.stringify(stored);
@@ -80,7 +139,12 @@ export class World extends DurableObject<Env> {
         ? this.adminAction(path.slice(11), body, token, world, ctx)
         : this.playerAction(path.slice(5), body, token, ip, world, ctx);
       if (JSON.stringify(world) !== before) this.ctx.storage.kv.put("world", world);
-      return Response.json(result, { headers: { "cache-control": "no-store" } });
+      if (["/api/admin/addPing", "/api/admin/deletePing", "/api/admin/newGame"].includes(path)) {
+        // Pushdiensten willen weten van welke site een melding komt
+        this.ctx.storage.kv.put("origin", origin);
+        await this.planPings(world);
+      }
+      return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey }, { headers: { "cache-control": "no-store" } });
     } catch (e) {
       if (e instanceof GameError) return Response.json({ error: e.message }, { status: 409 });
       if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
@@ -136,6 +200,8 @@ export class World extends DurableObject<Env> {
       case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content")); break;
       case "newGame": admin.newGame(w, num(b, "roundMinutes"), num(b, "hintMinutes"), ctx); break;
       case "startRound": admin.startRound(w, num(b, "round"), ctx); break;
+      case "addPing": admin.addPing(w, str(b, "text"), b.at === null ? null : num(b, "at"), ctx); break;
+      case "deletePing": admin.deletePing(w, str(b, "id")); break;
       case "finish": admin.finish(w); break;
       case "setPresent": admin.setPresent(w, str(b, "id"), b.present === true, ctx); break;
       case "releaseCards": admin.releaseCards(w, str(b, "id"), ctx); break;
@@ -146,8 +212,8 @@ export class World extends DurableObject<Env> {
     return admin.view(w, ctx);
   }
 
-  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): PlayerResponse {
-    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): PlayerResponse =>
+  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): Omit<PlayerResponse, "pushKey"> {
+    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): Omit<PlayerResponse, "pushKey"> =>
       ({ me: p && meView(w, p, ctx), card, message });
 
     if (action === "join") {
@@ -195,6 +261,12 @@ export class World extends DurableObject<Env> {
       case "place": {
         const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);
         return reply(player, card, message);
+      }
+      case "push": {
+        const sub = { endpoint: str(b, "endpoint"), p256dh: str(b, "p256dh"), auth: str(b, "auth") };
+        if (!validSub(sub)) throw new GameError("Meldingen werken niet in deze browser. Berichten komen wel op deze pagina.");
+        subscribePush(w, player, sub);
+        return reply(player);
       }
       case "word": return reply(player, null, claimWord(w, player, ctx));
       case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));

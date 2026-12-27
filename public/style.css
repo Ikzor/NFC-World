@@ -46,7 +46,7 @@ time { color: var(--muted); }
 
 form { display: grid; gap: .8rem; }
 label { display: grid; gap: .3rem; font-size: .95rem; }
-input, select { font: inherit; width: 100%; min-height: 48px; padding: .5rem .8rem; border-radius: 8px; border: 1px solid #7d8d84; background: #fffdf6; color: var(--ink); }
+input, select, textarea { font: inherit; width: 100%; min-height: 48px; padding: .5rem .8rem; border-radius: 8px; border: 1px solid #7d8d84; background: #fffdf6; color: var(--ink); }
 button { font: 600 1rem/1.2 system-ui, sans-serif; min-height: 48px; padding: .6rem 1rem; border-radius: 8px; border: 2px solid var(--brass); background: var(--brass); color: var(--ink); cursor: pointer; }
 .mission button, .scan button { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 button.quiet, .mission button.quiet, .scan button.quiet { background: transparent; color: inherit; border-color: currentColor; }

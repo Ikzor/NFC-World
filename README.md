@@ -67,6 +67,17 @@ Voor elke locatie en de kluis geldt:
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 
+## Berichten aan iedereen
+
+In `/beheer` onder **Spel** staat **Bericht aan iedereen**. Je stuurt het meteen, of zet het klaar voor een vast tijdstip. Berichten die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.
+
+Gasten doen dit één keer:
+
+- **Android:** tik in het spel op **Zet meldingen aan** en sta het toe.
+- **iPhone (vanaf iOS 16.4):** zet het spel eerst op het beginscherm, open het daar en vul de herstelcode in. Tik dan op **Zet meldingen aan**. De stappen en de code staan in het spel.
+
+Wie geen meldingen aanzet, ziet het bericht op de spelpagina. Een telefoon op stil of met Niet storen aan geeft geen geluid.
+
 ## Testen met één telefoon
 
 1. Begin in `/beheer` onder **Spel** een spel en tik op **Test met één telefoon**.
@@ -89,6 +100,7 @@ npm run typecheck
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
 | `src/game/content.ts` | Codenamen, dekmantels en locaties |
 | `src/server.ts` | API en opslag |
+| `src/push.ts` | Meldingen versleutelen en versturen |
 | `src/client/` | Spelpagina, beheerpagina en NFC |
 
 Onderaan elke pagina staat de versie met de commit. Verhoog bij een wijziging `version` in `package.json`.

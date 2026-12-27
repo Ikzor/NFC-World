@@ -46,6 +46,8 @@ export interface MeView {
   chips: number | null;
   mission: MissionView | null;
   known: { name: string; codename: string }[];
+  /** Berichten aan iedereen, nieuwste eerst */
+  pings: { id: string; at: number; text: string }[];
   notes: string[];
   log: { at: number; text: string }[];
   standings: { name: string; score: number; present: boolean }[];
@@ -83,6 +85,8 @@ export interface PlayerResponse {
   me: MeView | null;
   card: CardView | null;
   message: string | null;
+  /** Openbare sleutel waarmee de browser zich voor meldingen aanmeldt */
+  pushKey: string;
   /** Alleen direct na aanmelden of herstellen */
   token?: string;
 }
@@ -97,9 +101,10 @@ export interface AdminView {
   }[];
   game: null | {
     phase: Phase; round: number; roundEndsAt: number; roundMinutes: number; hintMinutes: number;
+    pings: { id: string; at: number; text: string; sent: boolean; reached: number; failed: number; waiting: number }[];
     players: {
       id: string; name: string; present: boolean; score: number; recovery: string;
-      hasPass: boolean; knowsPlaces: boolean;
+      reachable: boolean; hasPass: boolean; knowsPlaces: boolean;
     }[];
   };
 }

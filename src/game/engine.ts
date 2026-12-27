@@ -16,6 +16,8 @@ const VAULT_BLOCK = 15 * MINUTE;
 const PASS_BLOCK = 5 * MINUTE;
 const PASS_TRIES = 3;
 const MAX_PLAYERS = 60;
+const MAX_DEVICES = 3;
+const MAX_PINGS = 50;
 const MAX_CARDS = 200;
 const TESTERS = ["Test Anna", "Test Bram", "Test Chris", "Test Dewi"];
 const POINTS = { first: 3, late: 1, contact: 1, side: 2, vaultAlarm: 1 };
@@ -138,6 +140,21 @@ export interface Game {
   letters: { code: string; at: number; text: string }[];
   /** "ronde:spelerId:spelerId" van ontmoetingen in de tuin */
   meets: string[];
+  pings: Ping[];
+  /** pushadres -> van wie en hoe te versleutelen; één telefoon heeft er één */
+  push: Record<string, { playerId: string; p256dh: string; auth: string }>;
+}
+
+/** Bericht dat iedereen tegelijk krijgt */
+export interface Ping {
+  id: string;
+  at: number;
+  text: string;
+  sent: boolean;
+  /** Pushadressen die nog aan de beurt zijn */
+  queue: string[];
+  reached: number;
+  failed: number;
 }
 
 export interface WorldState {
@@ -156,6 +173,8 @@ export function upgrade(w: WorldState): WorldState {
     w.game.visits ??= [];
     w.game.letters ??= [];
     w.game.meets ??= [];
+    w.game.pings ??= [];
+    w.game.push ??= {};
     for (const p of w.game.players) {
       p.chips ??= START_CHIPS;
       p.disguises ??= 0;
@@ -320,6 +339,53 @@ export function setPresent(w: WorldState, player: Player, present: boolean, ctx:
     moveMission(w, game, m, next, ctx);
     addLog(byId(game, m.playerId), "Je contact is vertrokken. Je opdracht is aangepast.", ctx);
   }
+}
+
+// ---------- berichten ----------
+
+export function subscribePush(w: WorldState, player: Player, sub: { endpoint: string; p256dh: string; auth: string }) {
+  const { push } = needGame(w);
+  push[sub.endpoint] = { playerId: player.id, p256dh: sub.p256dh, auth: sub.auth };
+  const mine = Object.keys(push).filter((e) => push[e]!.playerId === player.id);
+  for (const old of mine.filter((e) => e !== sub.endpoint).slice(0, -(MAX_DEVICES - 1))) delete push[old];
+}
+
+/** Verstuurt wat aan de beurt is: spelers zien het meteen, de pushadressen gaan in de wachtrij. */
+export function releasePings(w: WorldState, now: number) {
+  const game = w.game;
+  for (const ping of game?.pings ?? []) {
+    if (ping.sent || ping.at > now) continue;
+    ping.sent = true;
+    ping.queue = Object.entries(game!.push).filter(([, s]) => byId(game!, s.playerId).present).map(([e]) => e);
+  }
+}
+
+/** Haalt de volgende adressen uit de wachtrij. Eruit voor het versturen, want liever niet dan dubbel. */
+export function takePushes(w: WorldState, max: number): { pingId: string; text: string; sub: { endpoint: string; p256dh: string; auth: string } }[] {
+  const game = w.game;
+  const out: ReturnType<typeof takePushes> = [];
+  for (const ping of game?.pings ?? [])
+    for (const endpoint of ping.queue.splice(0, max - out.length)) {
+      const s = game!.push[endpoint];
+      if (s) out.push({ pingId: ping.id, text: ping.text, sub: { endpoint, p256dh: s.p256dh, auth: s.auth } });
+    }
+  return out;
+}
+
+export function recordPush(w: WorldState, pingId: string, endpoint: string, result: "ok" | "gone" | "failed") {
+  const ping = w.game?.pings.find((p) => p.id === pingId);
+  if (!ping) return; // er is intussen een nieuw spel
+  if (result === "ok") ping.reached++;
+  else ping.failed++;
+  if (result === "gone") delete w.game!.push[endpoint];
+}
+
+/** Wanneer er weer iets te versturen valt; null als er niets klaarstaat */
+export function nextPing(w: WorldState, now: number): number | null {
+  const pings = w.game?.pings ?? [];
+  if (pings.some((p) => p.queue.length > 0)) return now;
+  const times = pings.filter((p) => !p.sent).map((p) => p.at);
+  return times.length > 0 ? Math.max(now, Math.min(...times)) : null;
 }
 
 // ---------- opdrachten ----------
@@ -1023,6 +1089,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     known: phase !== "round" ? [] : game.players
       .filter((p) => player.cracked.includes(key(game.round, p.id)))
       .map((p) => ({ name: p.name, codename: p.codenames[game.round]! })),
+    pings: game.pings.filter((p) => p.sent).sort((a, b) => b.at - a.at).slice(0, 5).map(({ id, at, text }) => ({ id, at, text })),
     notes: player.notes,
     log: player.log,
     standings: ranked.map((p) => ({ name: p.name, score: p.score, present: p.present })),
@@ -1067,6 +1134,24 @@ export const admin = {
       while (w.cards.filter((c) => c.kind === kind).length < want[kind]) addCard(w, kind, ctx);
   },
   addCard,
+  /** Zonder tijdstip gaat het bericht meteen weg */
+  addPing(w: WorldState, rawText: string, at: number | null, ctx: Ctx) {
+    const game = needGame(w);
+    const text = rawText.trim();
+    if (text.length < 1 || text.length > 300) throw new GameError("Schrijf een bericht van 1 tot 300 tekens.");
+    if (at !== null && !(at > ctx.now && at < ctx.now + 365 * 24 * 60 * MINUTE)) throw new GameError("Kies een tijdstip in de toekomst.");
+    if (game.pings.filter((p) => !p.sent).length >= MAX_PINGS) throw new GameError(`Er staan al ${MAX_PINGS} berichten klaar.`);
+    game.pings.push({ id: randomCode(8, ctx), at: at ?? ctx.now, text, sent: false, queue: [], reached: 0, failed: 0 });
+    const done = game.pings.filter((p) => p.sent && p.queue.length === 0);
+    if (done.length > MAX_PINGS) game.pings.splice(game.pings.indexOf(done[0]!), 1);
+    releasePings(w, ctx.now);
+  },
+  deletePing(w: WorldState, id: string) {
+    const game = needGame(w);
+    const ping = game.pings.find((p) => p.id === id);
+    if (!ping || ping.sent) throw new GameError("Dit bericht is al verstuurd.");
+    game.pings.splice(game.pings.indexOf(ping), 1);
+  },
   /** Zet klaar wat er van de acht locaties nog ontbreekt */
   addPlaces(w: WorldState, ctx: Ctx) {
     for (const action of PLACE_ACTIONS)
@@ -1105,6 +1190,8 @@ export const admin = {
     w.game = {
       id: randomCode(8, ctx), roundMinutes, hintMinutes, round: 0, roundEndsAt: 0, finished: false,
       players: [], missions: [], deliveries: {}, vaultOptions: {}, owners: {}, visits: [], letters: [], meets: [],
+      // Wat je voor vanavond hebt klaargezet, blijft staan
+      pings: w.game?.pings.filter((p) => !p.sent) ?? [], push: {},
     };
   },
   startRound(w: WorldState, expectedRound: number, ctx: Ctx) {
@@ -1163,8 +1250,10 @@ export const admin = {
       game: g && {
         phase: phaseOf(g, ctx.now), round: g.round, roundEndsAt: g.roundEndsAt,
         roundMinutes: g.roundMinutes, hintMinutes: g.hintMinutes,
+        pings: g.pings.map(({ queue, ...p }) => ({ ...p, waiting: queue.length })).sort((a, b) => a.at - b.at),
         players: g.players.map((p) => ({
           id: p.id, name: p.name, present: p.present, score: p.score, recovery: p.recovery,
+          reachable: Object.values(g.push).some((s) => s.playerId === p.id),
           hasPass: owns(w, g, p.id, "pass"), knowsPlaces: p.knowsPlaces,
         })),
       },
