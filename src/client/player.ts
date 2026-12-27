@@ -250,8 +250,9 @@ function missionPanel(m: MissionView): HTMLElement {
       h("p", {}, "Het is een van deze gasten: ", h("strong", {}, (m.candidates ?? []).join(", ")), "."));
   } else if (m.type === "intercept") {
     body.push(
-      h("p", {}, h("strong", {}, m.contactName ?? ""), " geeft vanavond informatie door. Achterhaal de codenaam, spreek diegene ermee aan en scan als eerste de pas."),
-      h("p", { class: "small" }, "Je vindt de codenaam door in de kluis in te breken op het account. Misschien kent een andere gast hem ook."),
+      h("p", {}, h("strong", {}, m.contactName ?? ""), " geeft vanavond informatie door. Achterhaal de codenaam, spreek diegene ermee aan en scan de pas. De eerste die dat doet, verdient het meest."),
+      h("p", { class: "small" }, "Je vindt de codenaam door in de kluis in te breken op het account.",
+        me!.standings.length > 2 && " Misschien kent een andere gast hem ook."),
       ...m.hints.map((t) => h("p", { class: "hint" }, t)),
       m.facts.length > 0 && factList(m.facts));
   } else if (m.type === "regular") {

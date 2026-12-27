@@ -19,7 +19,7 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 
 ## Kaartjes schrijven
 
-1. Kies in `/beheer` het aantal spelers en tik op **Maak de set** (5 spelers is 9 kaartjes).
+1. Kies in `/beheer` het aantal spelers en tik op **Maak de set** (2 spelers is 6 kaartjes, 5 spelers is 9).
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
@@ -37,13 +37,21 @@ Goed om te weten:
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
 
+## Met hoeveel mensen
+
+Spelen kan met 2 tot 60 spelers. Met 2 of 3 mensen is het een duel in plaats van een feest:
+
+- Met 2 spelers krijg je geen opdracht **Leg contact**, want er is maar één ander. Je breekt in om de codenaam van de ander te vinden.
+- **Breng een toost uit** komt pas vanaf 4 spelers.
+- Maak locaties en vul raadsels in bij de geheime kaarten. Zonder die twee krijgt iedereen elke ronde bijna dezelfde opdracht.
+
 ## Locaties, sporen en fiches
 
-Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen.
+Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen.
 
 Voor elke locatie en de kluis geldt:
 
-- Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers), en je komt er zelf bij.
+- Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers, en minder als jullie met 2 of 3 zijn), en je komt er zelf bij.
 - Je spoor wissen kost 1 fiche. Iedereen begint met 2 fiches.
 
 | Locatie | Wat je er kunt doen |

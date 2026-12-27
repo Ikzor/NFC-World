@@ -30,8 +30,8 @@ async function act(action: string, body: object = {}): Promise<boolean> {
 }
 
 /** Testspelers klaarzetten en als jezelf naar de spelpagina */
-async function testAlone() {
-  if (!(await act("addTesters")) || !view) return;
+async function testAlone(count: number) {
+  if (!(await act("addTesters", { count })) || !view) return;
   startKit(view.testers, view.cards.map((c) => ({ code: c.code, name: cardName(c) + (c.owner ? ` van ${c.owner}` : "") })));
   location.href = "/";
 }
@@ -231,7 +231,7 @@ function placesPanel(v: AdminView): HTMLElement {
     h("p", {}, places.length === 0
       ? "Leg kaartjes op plekken in huis waar spelers informatie en fiches halen, en sporen achterlaten."
       : `${places.filter((c) => c.enabled).length} van de ${places.length} locaties doen mee. Naam, soort en aan of uit kies je hieronder per locatie.`),
-    h("p", { class: "small" }, "Met 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen."),
+    h("p", { class: "small" }, "Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen."),
     missing > 0 && h("button", { type: "button", click: () => void act("addPlaces") },
       places.length === 0 ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
     h("details", {}, h("summary", {}, "Eigen locatie toevoegen"),
@@ -270,7 +270,7 @@ function cardRow(c: CardRow): HTMLElement {
 }
 
 function cardsTab(v: AdminView): (HTMLElement | false)[] {
-  const players = numberInput(5, 2, 60);
+  const players = numberInput(v.cards.filter((c) => c.kind === "pass").length || 2, 2, 60);
   const empty = v.cards.filter((c) => !c.written);
   return [
     !nfcSupported() && h("p", { class: "message bad" },
@@ -297,6 +297,9 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
 }
 
 function gameTab(v: AdminView): (HTMLElement | false | null)[] {
+  // Eén pas blijft vrij voor jezelf
+  const passes = v.cards.filter((c) => c.kind === "pass").length;
+  const testers = numberInput(Math.min(4, Math.max(1, passes - 1)), 1, 4);
   const g = v.game;
   const round = numberInput(g?.roundMinutes ?? 30, 1, 240);
   const hint = numberInput(g?.hintMinutes ?? 10, 1, 240);
@@ -327,10 +330,12 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
           h("div", { class: "buttons" },
             h("button", { type: "button", class: "quiet", click: () => void act("setPresent", { id: p.id, present: !p.present }) }, p.present ? "Meld af" : "Doet weer mee"),
             confirmButton("Maak kaartjes vrij", "Afmelden en vrijgeven?", () => void act("releaseCards", { id: p.id })))))))),
-    !!running && h("section", { class: "panel" }, h("h2", {}, "Testen met één telefoon"),
-      h("p", {}, "Voegt vier testspelers toe. Op de spelpagina wissel je bovenaan van speler en kun je kaartjes ook zonder kaartje scannen."),
+    !!running && h("form", { class: "panel", submit: (e) => { e.preventDefault(); void testAlone(Number(testers.value)); } },
+      h("h2", {}, "Testen met één telefoon"),
+      h("p", {}, "Voegt testspelers toe, naast jezelf. Op de spelpagina wissel je bovenaan van speler en kun je kaartjes ook zonder kaartje scannen."),
       h("p", { class: "small" }, "Begin een nieuw spel voordat je met echte gasten speelt."),
-      h("button", { type: "button", class: "quiet", click: () => void testAlone() }, "Test met één telefoon")),
+      h("label", {}, "Aantal testspelers", testers),
+      h("button", { type: "submit", class: "quiet" }, "Test met één telefoon")),
     h("section", { class: "panel" }, h("h2", {}, "Nieuw spel"),
       h("div", { class: "inline" }, h("label", {}, "Minuten per ronde", round), h("label", {}, "Extra hint na", hint)),
       g ? confirmButton("Begin een nieuw spel", "Alle spelers en punten wissen?", newGame)
