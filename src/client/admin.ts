@@ -1,4 +1,5 @@
 import { PLACE_ACTIONS, PLACES, TEXT_KEYS, TEXTS, type TextKey } from "../game/content";
+import type { EventStep, RunStep, StepKind } from "../game/events";
 import type { AdminView } from "../game/views";
 import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
 import { startKit } from "./testkit";
@@ -11,7 +12,7 @@ const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime 
 
 let view: AdminView | null = null;
 let error = "";
-let tab: "cards" | "game" | "story" = "cards";
+let tab: "cards" | "game" | "events" | "story" = "cards";
 const token = () => localStorage.getItem(TOKEN);
 const cardName = (c: CardRow) => c.kind === "place" ? c.name! : (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
@@ -399,6 +400,93 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
   ];
 }
 
+// ---------- events ----------
+
+const STEP: Record<StepKind, string> = { watch: "Opletten wie er komt", go: "Naar een plek gaan en scannen", note: "Alleen een bericht" };
+const STEP_SHORT: Record<StepKind, string> = { watch: "opletten", go: "scannen", note: "bericht" };
+const STATE: Record<RunStep["state"], string> = { wait: "komt nog", open: "bezig", done: "gelukt", failed: "mislukt", skipped: "vervallen" };
+const freshStep = (role: number): EventStep => ({ role, kind: role === 1 ? "watch" : "go", start: "time", wait: role === 1 ? 0 : 1, place: "?1", minutes: role === 1 ? 7 : 5, text: "" });
+/** Het event dat nu openstaat om te schrijven; blijft staan als bewaren mislukt */
+let editing: { id: string | null; name: string; steps: EventStep[] } | null = null;
+
+function stepForm(v: AdminView, s: EventStep, i: number): HTMLElement {
+  const steps = editing!.steps;
+  const choose = <T extends string>(value: T, options: [T, string][], set: (v: T) => void, redraw = false) => {
+    const el = h("select", { change: () => { set(el.value as T); if (redraw) render(); } },
+      ...options.map(([k, label]) => h("option", { value: k, selected: k === value }, label)));
+    return el;
+  };
+  const whole = (value: number, min: number, set: (n: number) => void) => {
+    const el = numberInput(value, min, 120);
+    el.addEventListener("input", () => set(Number(el.value)));
+    return el;
+  };
+  const people: [string, string][] = [1, 2, 3, 4].map((n) => [String(n), `Speler ${n}`]);
+  if (s.kind === "note") people.unshift(["0", "Iedereen"]);
+  const places: [string, string][] = [["?1", "Een willekeurige locatie"], ["?2", "Een andere willekeurige locatie"],
+    ...v.cards.filter((c) => c.kind === "place" || (s.kind === "go" && c.kind === "secret")).map((c): [string, string] => [c.code, cardName(c)])];
+  // Een plek die niet meer bestaat of niet bij deze keuze past
+  if (s.kind !== "note" && !places.some(([k]) => k === s.place)) s.place = "?1";
+  const text = h("textarea", { rows: "4", maxlength: "300", required: true, placeholder: "Bijv. Breng iets naar {plek}. Er kijkt iemand mee.", input: () => { s.text = text.value; } });
+  text.value = s.text;
+  return h("fieldset", {}, h("legend", {}, `Stap ${i + 1}`),
+    h("label", {}, "Wat gebeurt er", choose(s.kind, Object.entries(STEP) as [StepKind, string][], (k) => {
+      s.kind = k;
+      if (k !== "note") { s.role ||= 1; s.minutes ||= 5; }
+    }, true)),
+    h("label", {}, "Voor wie", choose(String(s.role), people, (n) => { s.role = Number(n); })),
+    s.kind !== "note" && h("label", {}, "Waar", choose(s.place, places, (p) => { s.place = p; })),
+    i > 0 && h("label", {}, "Begint", choose(s.start, [["time", "Na het begin van de vorige stap"], ["done", "Als de vorige stap gelukt is"]], (k) => { s.start = k; })),
+    h("div", { class: "inline" },
+      h("label", {}, "Wacht eerst (minuten)", whole(s.wait, 0, (n) => { s.wait = n; })),
+      s.kind !== "note" && h("label", {}, "Tijd ervoor (minuten)", whole(s.minutes, 1, (n) => { s.minutes = n; }))),
+    h("label", {}, "Wat krijgt deze speler te lezen", text),
+    steps.length > 1 && h("button", { type: "button", class: "small-button quiet", click: () => { steps.splice(i, 1); render(); } }, "Haal deze stap weg"));
+}
+
+function eventForm(v: AdminView): HTMLElement {
+  const e = editing!;
+  const name = h("input", { value: e.name, maxlength: "40", required: true, input: () => { e.name = name.value; } });
+  return h("form", { class: "panel", submit: async (ev) => {
+    ev.preventDefault();
+    if (!(await act("saveEvent", { ...e }))) return scrollTo({ top: 0 });
+    editing = null;
+    render();
+  } }, h("h2", {}, e.id ? "Event aanpassen" : "Nieuw event"),
+    h("p", { class: "small" }, "Het spel kiest bij elke start wie speler 1, 2, 3 en 4 zijn. In de tekst wordt {plek} de locatie, {minuten} de tijd en {speler2} de naam van speler 2."),
+    h("label", {}, "Naam, alleen voor jou", name),
+    ...e.steps.map((s, i) => stepForm(v, s, i)),
+    e.steps.length < 8 && h("button", { type: "button", class: "quiet", click: () => { e.steps.push(freshStep(2)); render(); } }, "Nog een stap"),
+    h("button", { type: "submit" }, "Bewaar het event"),
+    h("button", { type: "button", class: "quiet", click: () => { editing = null; render(); } }, "Sluit zonder bewaren"));
+}
+
+function eventsTab(v: AdminView): (HTMLElement | false | null)[] {
+  if (editing) return [eventForm(v)];
+  const present = v.game?.players.filter((p) => p.present).length ?? 0;
+  return [
+    h("section", { class: "panel" }, h("h2", {}, "Events"),
+      h("p", {}, "Een event is een korte reeks opdrachten die op elkaar aansluiten. De een moet iets doen, de ander moet zien wie het was. Jij start het, het spel kiest de spelers."),
+      !v.game && h("p", { class: "hint" }, "Begin eerst een spel bij Spel. Schrijven kan nu al."),
+      h("div", { class: "buttons" },
+        h("button", { type: "button", class: "quiet", click: () => { editing = { id: null, name: "", steps: [freshStep(1), freshStep(2)] }; render(); } }, "Schrijf een event"),
+        h("button", { type: "button", class: "quiet", click: () => void act("addEventExamples") }, "Zet voorbeelden klaar"))),
+    v.runs.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Gestart"),
+      h("p", { class: "small" }, "Wie wat doet, staat hier niet. Zo kun je zelf meespelen."),
+      h("ul", { class: "log" }, ...v.runs.map((r) => h("li", {}, h("time", {}, clock(r.startedAt)), " ", h("strong", {}, r.name),
+        h("ol", {}, ...r.steps.map((s) => h("li", {}, `${STEP_SHORT[s.kind]}: ${STATE[s.state]}`))),
+        r.running && confirmButton("Stop dit event", "Zeker weten?", () => void act("stopRun", { id: r.id }), "small-button quiet"))))),
+    v.events.length > 0 && h("ul", { class: "cards" }, ...v.events.map((e) => h("li", { class: "card-row" },
+      h("div", { class: "row" }, h("strong", {}, e.name),
+        h("span", { class: "small" }, `${e.steps.length} ${e.steps.length === 1 ? "stap" : "stappen"}, vanaf ${e.players} spelers`)),
+      v.game && present < e.players ? h("p", { class: "small" }, `Er zijn nu ${present} spelers.`)
+        : !!v.game && confirmButton("Start", "Nu starten?", () => void act("startEvent", { id: e.id }), ""),
+      h("div", { class: "buttons" },
+        h("button", { type: "button", class: "small-button quiet", click: () => { editing = structuredClone({ id: e.id, name: e.name, steps: e.steps }); render(); scrollTo({ top: 0 }); } }, "Pas aan"),
+        confirmButton("Verwijder", "Zeker weten?", () => void act("deleteEvent", { id: e.id }), "small-button quiet"))))),
+  ];
+}
+
 /** Nog niet bewaarde teksten, zodat een mislukte poging niets kwijtmaakt */
 let story: Partial<Record<TextKey, string>> = {};
 
@@ -428,8 +516,8 @@ function render() {
   else {
     const tabButton = (id: typeof tab, label: string) =>
       h("button", { type: "button", "aria-pressed": tab === id ? "true" : "false", click: () => { tab = id; render(); } }, label);
-    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel"), tabButton("story", "Verhaal")));
-    parts.push(...(tab === "cards" ? cardsTab(view) : tab === "game" ? gameTab(view) : storyTab(view)));
+    parts.push(h("nav", {}, tabButton("cards", "Kaartjes"), tabButton("game", "Spel"), tabButton("events", "Events"), tabButton("story", "Verhaal")));
+    parts.push(...(tab === "cards" ? cardsTab(view) : tab === "game" ? gameTab(view) : tab === "events" ? eventsTab(view) : storyTab(view)));
   }
   $("#app").replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
 }
@@ -440,5 +528,5 @@ else render();
 // Spelerslijst bijhouden, maar niet terwijl iemand iets open heeft of invult
 setInterval(() => {
   const open = document.querySelector("#app details[open], dialog[open]") || document.activeElement?.matches("input, select, textarea");
-  if (view && tab === "game" && !document.hidden && !open) void act("state");
+  if (view && (tab === "game" || (tab === "events" && !editing)) && !document.hidden && !open) void act("state");
 }, 15_000);
