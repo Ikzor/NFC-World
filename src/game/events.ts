@@ -1,7 +1,7 @@
 // Events: korte ketens van opdrachten die op elkaar aansluiten. De een moet iets doen, de ander moet het zien.
 // De beheerder schrijft en start ze; bij elke start kiest het spel andere spelers.
 import {
-  addLog, byId, cardOf, GameError, needGame, openPlaces, pushPing, randomCode, releasePings, reward, shuffle, textOf,
+  addLog, byId, cardOf, GameError, needGame, isGuestbook, openPlaces, pushPing, randomCode, releasePings, reward, shuffle, textOf,
   type Card, type Ctx, type Game, type Player, type WorldState,
 } from "./engine";
 import { EVENT_EXAMPLES, MINUTE } from "./content";
@@ -146,7 +146,7 @@ function choosePlaces(w: WorldState, steps: EventStep[], ctx: Ctx): Record<strin
     if (card.kind === "place" && !card.enabled) throw new GameError(`${card.name} doet nu niet mee. Zet de locatie aan of pas het event aan.`);
   }
   const wanted = RANDOM_PLACES.filter((r) => used.has(r));
-  const free = shuffle(openPlaces(w).filter((c) => !used.has(c.code)), ctx);
+  const free = shuffle(openPlaces(w).filter((c) => !used.has(c.code) && !isGuestbook(c)), ctx);
   if (free.length < wanted.length)
     throw new GameError(`Dit event heeft nog ${wanted.length === 1 ? "een open locatie" : `${wanted.length} open locaties`} nodig. Maak die eerst bij Kaartjes.`);
   return Object.fromEntries(wanted.map((r, i) => [r, free[i]!.code]));

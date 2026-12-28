@@ -74,11 +74,10 @@ export type Trace = "visible" | "wiped" | "disguised";
 export interface Visitor { at: number; name: string }
 
 export type CardView =
-  | { kind: "game" }
+  /** Het gastenboek, voor wie nog niet meedoet */
+  | { kind: "join" }
   | { kind: "unclaimed"; number: number; alreadyHasOne: boolean }
   | { kind: "ownPass" }
-  /** De uitlogkaart */
-  | { kind: "door"; present: boolean }
   | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; toast: string | null }
   | {
       kind: "locker"; id: string; owner: string; blockedUntil: number | null;
@@ -92,6 +91,8 @@ export type CardView =
       button: string | null; cost: number; againAt: number | null; chipAt: number | null;
       letter: string | null;
       people: { id: string; name: string }[];
+      /** Alleen bij het gastenboek */
+      book: { here: string[]; gone: { name: string; at: number | null; farewell: string | null }[] } | null;
       /** Van wie er kluisjes zijn */
       lockers: { id: string; name: string }[];
       elsewhere: { code: string; name: string }[];

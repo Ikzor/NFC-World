@@ -8,7 +8,7 @@ import {
 } from "./events";
 import type { AdminView, CardView, MeView, MissionView } from "./views";
 
-export type CardKind = "game" | "pass" | "secret" | "place" | "door";
+export type CardKind = "pass" | "secret" | "place";
 export type SecretContent = "hint" | "picklock" | "none";
 export type MissionType = "contact" | "intercept" | "search" | "regular" | "shadow" | "word" | "toast";
 
@@ -21,6 +21,7 @@ const MAX_PINGS = 50;
 const MAX_CARDS = 200;
 /** Genoeg om met een klein groepje te beginnen; de rest komt erbij als er meer gasten zijn */
 const FIRST_PASSES = 4;
+const MAX_FAREWELL = 140;
 const TESTERS = ["Test Anna", "Test Bram", "Test Chris", "Test Dewi"];
 const START_CHIPS = 2;
 const CHIP_EVERY = 15 * MINUTE;
@@ -72,6 +73,9 @@ export interface Player {
   recovery: string;
   name: string;
   present: boolean;
+  /** Uitgeschreven uit het gastenboek */
+  leftAt?: number;
+  farewell?: string;
   /** Testspeler: de beheerder mag als deze speler spelen */
   test?: boolean;
   /** Verstopte de geheime kaarten en krijgt daarom liever geen zoekmissie */
@@ -193,23 +197,25 @@ export class GameError extends Error {}
 
 export const emptyWorld = (): WorldState => ({ cards: [], game: null });
 
-/** Tot 0.11 was de kluis een eigen soort kaartje. De code blijft gelijk, dus beschreven kaartjes blijven werken. */
-function vaultToLockers(w: WorldState) {
-  const old = w.cards.filter((c) => (c.kind as string) === "vault");
-  if (old.length === 0) return;
-  for (const card of old) {
-    const name = nextLockersName(w);
-    Object.assign(card, { kind: "place", number: nextNumber(w, "place"), name, action: "lockers", enabled: true });
-  }
+/** Tot 0.11 waren de gamekaart en de kluis een eigen soort kaartje. De code blijft gelijk, dus beschreven kaartjes blijven werken. */
+function cardsToPlaces(w: WorldState) {
+  const turn = (kind: string, action: PlaceAction) => {
+    const old = w.cards.filter((c) => (c.kind as string) === kind);
+    for (const card of old)
+      Object.assign(card, { kind: "place", number: nextNumber(w, "place"), name: nextPlaceName(w, action), action, enabled: true });
+    return old;
+  };
+  turn("game", "guestbook");
+  const code = turn("vault", "lockers")[0]?.code;
+  if (!code) return;
   // Alle kluiskaarten deelden één bezoekerslijst
-  const code = old[0]!.code;
   for (const v of w.game?.visits ?? []) if (v.code === "vault") v.code = code;
   for (const m of w.game?.missions ?? []) m.places &&= m.places.map((c) => (c === "vault" ? code : c));
 }
 
 /** Zet een spel uit een oudere versie om. Tot 0.8 waren er rondes, met per ronde een codenaam en een opdracht. */
 export function upgrade(w: WorldState, ctx: Ctx): WorldState {
-  vaultToLockers(w);
+  cardsToPlaces(w);
   // Tot 0.10 waren er geen events
   if (w.game) w.game.runs ??= [];
   if (!w.game || w.game.wave !== undefined) return w;
@@ -316,7 +322,7 @@ const factView = (p: Player, fact: FactKey) => ({ label: FACTS[fact].label, valu
 
 export function join(w: WorldState, code: string, rawName: string, ctx: Ctx): Player {
   const game = needGame(w);
-  if (cardOf(w, code).kind !== "game") throw new GameError("Meld je aan met de gamekaart bij de deur.");
+  if (!isGuestbook(cardOf(w, code))) throw new GameError("Schrijf je eerst in met het gastenboek bij de deur.");
   if (game.players.length >= MAX_PLAYERS) throw new GameError("Het spel zit vol.");
   const name = rawName.trim().replace(/\s+/g, " ");
   if (name.length < 1 || name.length > 20) throw new GameError("Vul een naam in van 1 tot 20 tekens.");
@@ -369,6 +375,10 @@ export function claimCard(w: WorldState, player: Player, code: string): string {
 
 export function setPresent(w: WorldState, player: Player, present: boolean, ctx: Ctx) {
   const game = needGame(w);
+  if (player.present !== present) {
+    player.leftAt = present ? undefined : ctx.now;
+    player.farewell = undefined;
+  }
   player.present = present;
   if (present) return;
   // De jagers op deze speler krijgen samen een nieuw contact
@@ -387,18 +397,18 @@ export function setPresent(w: WorldState, player: Player, present: boolean, ctx:
 }
 
 /** Naar huis: de pas is weer vrij voor een ander */
-function goHome(w: WorldState, player: Player, ctx: Ctx): string {
+export function leave(w: WorldState, player: Player, farewell: string, ctx: Ctx): string {
   const game = needGame(w);
+  if (!player.present) throw new GameError("Je was al uitgeschreven.");
   const hadPass = owns(w, game, player.id, "pass");
   setPresent(w, player, false, ctx);
-  for (const [code, owner] of Object.entries(game.owners)) if (owner === player.id) delete game.owners[code];
-  return hadPass ? "Je bent afgemeld. Leg je pas terug, dan kan een ander hem gebruiken." : "Je bent afgemeld.";
+  player.farewell = farewell.trim().replace(/\s+/g, " ").slice(0, MAX_FAREWELL) || undefined;
+  freePass(game, player);
+  return hadPass ? "Je bent uitgeschreven. Leg je pas terug, dan kan een ander hem gebruiken." : "Je bent uitgeschreven.";
 }
 
-export function leave(w: WorldState, player: Player, code: string, ctx: Ctx): string {
-  if (cardOf(w, code).kind !== "door") throw new GameError("Afmelden kan met de uitlogkaart bij de deur.");
-  if (!player.present) throw new GameError("Je was al afgemeld.");
-  return goHome(w, player, ctx);
+function freePass(game: Game, player: Player) {
+  for (const [code, owner] of Object.entries(game.owners)) if (owner === player.id) delete game.owners[code];
 }
 
 // ---------- berichten ----------
@@ -823,8 +833,6 @@ function openSecret(w: WorldState, game: Game, player: Player, card: Card, ctx: 
 export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): CardView {
   const game = needGame(w);
   const card = cardOf(w, code);
-  if (card.kind === "game") return { kind: "game" };
-  if (card.kind === "door") return { kind: "door", present: player.present };
   if (card.kind === "secret") {
     ensureMission(w, game, player, ctx);
     const { text, first } = openSecret(w, game, player, card, ctx);
@@ -834,7 +842,7 @@ export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): Car
   if (card.kind === "place") {
     ensureMission(w, game, player, ctx);
     return placeView(w, game, player, card, ctx, card.enabled
-      ? [...arrive(w, game, player, code, ctx), ...(hasTraces(w) ? visit(w, game, player, code, ctx, card.action) : [])] : []);
+      ? [...arrive(w, game, player, code, ctx), ...(hasTraces(w) && !isGuestbook(card) ? visit(w, game, player, code, ctx, card.action) : [])] : []);
   }
 
   const ownerId = game.owners[code];
@@ -885,13 +893,14 @@ export function openLocker(w: WorldState, player: Player, code: string, ownerId:
 // ---------- locaties ----------
 
 export const openPlaces = (w: WorldState) => w.cards.filter((c) => c.kind === "place" && c.enabled);
-/** Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen */
-const hasTraces = (w: WorldState) => openPlaces(w).some((c) => c.action !== "lockers");
+export const isGuestbook = (c: Card) => c.action === "guestbook";
+/** Doen alleen de vaste locaties mee, dan speel je zonder fiches en sporen */
+const hasTraces = (w: WorldState) => openPlaces(w).some((c) => c.action !== "lockers" && !isGuestbook(c));
 const openLockers = (w: WorldState) => openPlaces(w).filter((c) => c.action === "lockers");
 const canBreakIn = (w: WorldState) => openLockers(w).length > 0;
-/** Alles met een bezoekerslijst */
+/** Alles met een bezoekerslijst. In het gastenboek staat iedereen al met de echte naam. */
 const traceable = (w: WorldState): { code: string; name: string }[] =>
-  hasTraces(w) ? openPlaces(w).map((c) => ({ code: c.code, name: c.name! })) : [];
+  hasTraces(w) ? openPlaces(w).filter((c) => !isGuestbook(c)).map((c) => ({ code: c.code, name: c.name! })) : [];
 const placeName = (w: WorldState, code: string) => traceable(w).find((c) => c.code === code)?.name ?? "een gesloten locatie";
 /** In een kleine groep korter, anders duwt niemand je ooit uit een lijst */
 const listSize = (game: Game) =>
@@ -977,6 +986,11 @@ function placeView(w: WorldState, game: Game, player: Player, card: Card, ctx: C
     chipAt: action === "roulette" ? future(player.chipAt, ctx) : null,
     letter: action === "mailbox" && letter ? letter.text : null,
     people: action !== "mailbox" ? [] : game.players.filter((p) => p.present).map((p) => ({ id: p.id, name: p.name })),
+    book: action !== "guestbook" ? null : {
+      here: game.players.filter((p) => p.present).map((p) => p.name).sort((a, b) => a.localeCompare(b)),
+      gone: game.players.filter((p) => !p.present).sort((a, b) => (b.leftAt ?? 0) - (a.leftAt ?? 0))
+        .map((p) => ({ name: p.name, at: p.leftAt ?? null, farewell: p.farewell ?? null })),
+    },
     lockers: action !== "lockers" ? [] : game.players.filter((p) => p.present && p.id !== player.id)
       .map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),
     elsewhere: action === "bar" ? elsewhere : [],
@@ -1231,8 +1245,8 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
 const nextNumber = (w: WorldState, kind: CardKind) =>
   Math.max(0, ...w.cards.filter((c) => c.kind === kind).map((c) => c.number)) + 1;
 
-function nextLockersName(w: WorldState): string {
-  const { name } = PLACES.lockers;
+function nextPlaceName(w: WorldState, action: PlaceAction): string {
+  const { name } = PLACES[action];
   for (let n = 1; ; n++) {
     const next = n === 1 ? name : `${name} ${n}`;
     if (!w.cards.some((c) => c.name === next)) return next;
@@ -1258,6 +1272,10 @@ const lastLockersNeeded = (w: WorldState, game: Game, code: string) => {
   const open = openLockers(w);
   return open.length === 1 && open[0]!.code === code && game.missions.some((m) => !m.done && m.type === "intercept");
 };
+
+function needOtherGuestbook(w: WorldState, card: Card) {
+  if (!openPlaces(w).some((c) => c !== card && isGuestbook(c))) throw new GameError("Zonder gastenboek kan niemand meedoen. Maak eerst een ander gastenboek.");
+}
 
 function checkPlace(rawName: string, action: string): { name: string; action: PlaceAction } {
   const name = rawName.trim().replace(/\s+/g, " ");
@@ -1290,10 +1308,10 @@ export const admin = {
   createSet(w: WorldState, ctx: Ctx) {
     const count = (kind: CardKind) => w.cards.filter((c) => c.kind === kind).length;
     const passes = count("pass") > 0 ? 0 : FIRST_PASSES;
-    for (const kind of ["game", "door"] as const) if (count(kind) === 0) addCard(w, kind, ctx);
     for (let i = 0; i < passes; i++) addCard(w, "pass", ctx);
     while (count("secret") < 2) addCard(w, "secret", ctx);
-    if (!w.cards.some((c) => c.action === "lockers")) admin.addPlace(w, PLACES.lockers.name, "lockers", ctx);
+    for (const action of ["guestbook", "lockers"] as const)
+      if (!w.cards.some((c) => c.action === action)) admin.addPlace(w, PLACES[action].name, action, ctx);
   },
   addCards(w: WorldState, kind: CardKind, count: number, ctx: Ctx) {
     if (!Number.isInteger(count) || count < 1 || count > MAX_PLAYERS) throw new GameError(`Maak 1 tot ${MAX_PLAYERS} kaartjes per keer.`);
@@ -1335,11 +1353,13 @@ export const admin = {
   setPlace(w: WorldState, code: string, name: string, action: string, enabled: boolean, story: string) {
     const card = cardOf(w, code);
     if (card.kind !== "place") throw new GameError("Dit is geen locatie.");
+    if (isGuestbook(card) && (!enabled || action !== "guestbook")) needOtherGuestbook(w, card);
     if ((!enabled || (card.action === "lockers" && action !== "lockers")) && inOpenMission(w, code)) throw new GameError("Iemand heeft deze locatie nu nodig voor een missie. Probeer het later.");
     Object.assign(card, checkPlace(name, action), { enabled, story: cleanStory(story) });
   },
   deleteCard(w: WorldState, code: string) {
     const card = cardOf(w, code);
+    if (w.game && isGuestbook(card)) needOtherGuestbook(w, card);
     const inUse = (card.kind === "pass" && w.game?.owners[code]) || inOpenMission(w, code);
     if (inUse) throw new GameError("Dit kaartje is in gebruik in het huidige spel.");
     w.cards.splice(w.cards.indexOf(card), 1);
@@ -1377,19 +1397,21 @@ export const admin = {
   },
   /** Meldt een speler af en maakt de pas vrij voor een ander */
   releaseCards(w: WorldState, id: string, ctx: Ctx) {
-    goHome(w, byId(needGame(w), id), ctx);
+    const game = needGame(w);
+    setPresent(w, byId(game, id), false, ctx);
+    freePass(game, byId(game, id));
   },
   /** Vier testspelers met een pas, zodat één telefoon genoeg is om alles te proberen */
   addTesters(w: WorldState, count: number, ctx: Ctx) {
     needGame(w);
     if (!Number.isInteger(count) || count < 1 || count > TESTERS.length)
       throw new GameError(`Kies 1 tot ${TESTERS.length} testspelers.`);
-    const gameCard = w.cards.find((c) => c.kind === "game");
-    if (!gameCard) throw new GameError("Maak eerst een set kaartjes.");
+    const book = openPlaces(w).find(isGuestbook);
+    if (!book) throw new GameError("Maak eerst een set kaartjes.");
     for (const name of TESTERS.slice(0, count)) {
       const existing = w.game!.players.find((p) => p.name === name);
       if (existing && !existing.test) throw new GameError(`Er doet al een gewone speler mee die ${name} heet.`);
-      const player = existing ?? join(w, gameCard.code, name, ctx);
+      const player = existing ?? join(w, book.code, name, ctx);
       player.test = true;
       const free = w.cards.find((c) => c.kind === "pass" && !w.game!.owners[c.code]);
       if (free && !owns(w, w.game!, player.id, "pass")) claimCard(w, player, free.code);

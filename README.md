@@ -2,7 +2,7 @@
 
 Feestspel vol geheim agenten, voor een avond met NFC-kaartjes. Spelers scannen kaartjes met hun eigen telefoon en spelen in de browser. Er is geen app nodig.
 
-- **Spelers:** scan de gamekaart, of open `/`.
+- **Spelers:** scan het gastenboek, of open `/`.
 - **Beheer:** open `/beheer`. Daar maak en schrijf je kaartjes en stuur je iedereen een ping. Je ziet er geen codenamen, dus je kunt zelf meespelen.
 
 ## Online zetten (Cloudflare, gratis plan)
@@ -19,7 +19,7 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 
 ## Kaartjes schrijven
 
-1. Tik in `/beheer` op **Maak de set**. Dat zijn 9 kaartjes: een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier passen. Hoeveel gasten er komen hoef je niet te weten. Zijn er meer dan vier, dan tik je op **5 passen erbij**, ook midden in een spel.
+1. Tik in `/beheer` op **Maak de set**. Dat zijn 8 kaartjes: het gastenboek, de kluisjes, twee geheime kaarten en vier passen. Hoeveel gasten er komen hoef je niet te weten. Zijn er meer dan vier, dan tik je op **5 passen erbij**, ook midden in een spel.
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
@@ -33,8 +33,9 @@ Goed om te weten:
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
 - **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij een grote groep kun je onder **Eigen locatie toevoegen** een tweede plek met kluisjes maken. Iedereen houdt één kluisje, dat op beide plekken opengaat.
-- **De uitlogkaart** hang je bij de deur. Wie naar huis gaat, scant hem en bevestigt. De pas komt vrij voor een ander, en het spel houdt geen rekening meer met die gast.
-- Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
+- **Het gastenboek** leg je bij de deur, het liefst als echt boek met het kaartje erin. Bij aankomst is het één scan en je naam. Bij vertrek scan je het weer en schrijf je je uit, met of zonder laatste woorden. Je pas komt dan vrij. Tussendoor kun je lezen wie er is en wie al weg is.
+- Een pas pakken hoeft niet bij de deur. Leg ze waar mensen toch al staan.
+- Kaartjes uit een oudere versie blijven werken. De gamekaart wordt **Het gastenboek** en de kluis wordt **De kluisjes**.
 - Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
@@ -49,7 +50,7 @@ Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: missies, bezoekerslijs
 
 ## Locaties, sporen en fiches
 
-Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen.
+Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen het gastenboek en de kluisjes mee, dan speel je zonder fiches en sporen.
 
 Voor elke locatie geldt:
 
@@ -66,6 +67,7 @@ Voor elke locatie geldt:
 | Schuur | Eén keer per halfuur een vermomming: je volgende spoor krijgt een valse codenaam |
 | Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
+| Gastenboek | Je in- en uitschrijven, en lezen wie er is |
 | Kluisjes | Je eigen gegevens bekijken, of in het kluisje van een ander de codenaam vinden |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
@@ -114,7 +116,7 @@ Wie geen meldingen aanzet, ziet het bericht op de spelpagina. Een telefoon op st
 ## Testen met één telefoon
 
 1. Begin in `/beheer` onder **Spel** een spel en tik op **Test met één telefoon**.
-2. Voeg je later locaties toe, tik dan opnieuw op die knop. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** de gamekaart, en daarna een vrije pas.
+2. Voeg je later locaties toe, tik dan opnieuw op die knop. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** het gastenboek, en daarna een vrije pas.
 3. Stuur in `/beheer` een missie naar iedereen en ga terug naar de spelpagina.
 4. Wissel bovenaan van speler. Scannen kan met echte kaartjes of met de keuzelijst.
 
