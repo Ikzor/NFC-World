@@ -322,8 +322,27 @@ function missions(v: MeView): HTMLElement[] {
   if (!v.present) return [h("section", { class: "panel" }, h("h2", {}, "Je bent afgemeld"),
     h("button", { type: "button", click: () => void call("present", { present: true }) }, "Ik doe weer mee"))];
   if (v.missions.length > 0) return v.missions.map(missionPanel);
+  if (v.tasks.length > 0) return [];
   return [h("section", { class: "panel" }, h("h2", {}, "Kijk rond"),
     h("p", {}, texts?.quiet ?? ""))];
+}
+
+/** Opdrachten uit events. Ze lopen af, dus ze staan boven de gewone missies. */
+function taskPanel(t: MeView["tasks"][number]): HTMLElement {
+  const send = (who: string | null) => void call("seen", { id: t.id, who }, true);
+  const who = h("select", { required: true }, h("option", { value: "" }, "Kies een naam"), ...t.people.map((p) => h("option", { value: p.id }, p.name)));
+  return h("section", { class: "panel mission" },
+    h("h2", {}, t.kind === "go" ? "Opdracht" : "Hou je ogen open"),
+    h("p", { class: "story" }, t.text),
+    t.kind === "go"
+      ? h("p", { class: "hint" }, "Scan ", h("strong", {}, t.place), " vóór ", h("strong", {}, clock(t.until)), ".")
+      : h("p", { class: "hint" }, t.over ? "De tijd is om. Geef nu door wie je zag." : h("span", {}, "Wie scant ", h("strong", {}, t.place), " vóór ", h("strong", {}, clock(t.until)), "?")),
+    t.kind === "watch" && h("form", { submit: (e) => { e.preventDefault(); send(who.value); } },
+      h("label", {}, "Wie zag je", who),
+      h("button", { type: "submit" }, "Geef deze naam door"),
+      t.over && h("button", { type: "button", class: "quiet", click: () => send(null) }, "Er kwam niemand"),
+      h("p", { class: "small" }, "Je mag één keer antwoorden.")),
+    h("p", { class: "small" }, `Ondertekend door ${t.from}`));
 }
 
 const talkPanel = () => h("section", { class: "panel todo" }, h("h2", {}, "De dossiers zijn open"),
@@ -356,6 +375,7 @@ const scanControl = () => nfcSupported() && (scanning
 function home(v: MeView): (HTMLElement | false | null)[] {
   return [
     v.talk && talkPanel(),
+    ...v.tasks.map(taskPanel),
     notifyPanel(v.recovery, () => void enableNotifications()),
     !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),

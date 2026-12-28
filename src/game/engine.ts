@@ -1,15 +1,17 @@
 // Alle spelregels. Geen netwerk, opslag of klok: tijd en toeval komen binnen via Ctx,
 // zodat elke regel te testen is.
 import {
-  CODENAME_FIRST, CODENAME_LAST, FACT_KEYS, FACTS, PLACE_ACTIONS, PLACES, TEXT_KEYS, TEXTS, type FactKey, type PlaceAction, type TextKey,
+  CODENAME_FIRST, CODENAME_LAST, FACT_KEYS, FACTS, MINUTE, PLACE_ACTIONS, PLACES, TEXT_KEYS, TEXTS, type FactKey, type PlaceAction, type TextKey,
 } from "./content";
+import {
+  addExamples, advanceRuns, arrive, deleteEvent, eventsView, isRunning, nextRunTime, saveEvent, startEvent, stopRun, tasksOf, type GameEvent, type Run,
+} from "./events";
 import type { AdminView, CardView, MeView, MissionView } from "./views";
 
 export type CardKind = "game" | "pass" | "vault" | "secret" | "place";
 export type SecretContent = "hint" | "picklock" | "none";
 export type MissionType = "contact" | "intercept" | "search" | "regular" | "shadow" | "word" | "toast";
 
-export const MINUTE = 60_000;
 const VAULT_BLOCK = 15 * MINUTE;
 const PASS_BLOCK = 5 * MINUTE;
 const PASS_TRIES = 3;
@@ -148,6 +150,8 @@ export interface Game {
   /** "spelerId:spelerId" van ontmoetingen in de tuin */
   meets: string[];
   pings: Ping[];
+  /** Gestarte events, oudste eerst */
+  runs: Run[];
   /** pushadres -> van wie en hoe te versleutelen; één telefoon heeft er één */
   push: Record<string, { playerId: string; p256dh: string; auth: string }>;
 }
@@ -164,6 +168,10 @@ export interface Ping {
   repeat: { minutes: number; left: number } | null;
   at: number;
   text: string;
+  /** Alleen voor deze spelers; anders voor iedereen */
+  to?: string[];
+  /** Alleen een melding: op de spelpagina staat de opdracht zelf al */
+  hidden?: boolean;
   sent: boolean;
   /** Pushadressen die nog aan de beurt zijn */
   queue: string[];
@@ -176,6 +184,8 @@ export interface WorldState {
   game: Game | null;
   /** Wat de beheerder aan het verhaal heeft veranderd; blijft staan bij een nieuw spel */
   texts?: Partial<Record<TextKey, string>>;
+  /** Zelf geschreven events; blijven ook staan bij een nieuw spel */
+  events?: GameEvent[];
 }
 
 /** Fout met een tekst die de speler mag zien */
@@ -185,13 +195,15 @@ export const emptyWorld = (): WorldState => ({ cards: [], game: null });
 
 /** Zet een spel uit een oudere versie om. Tot 0.8 waren er rondes, met per ronde een codenaam en een opdracht. */
 export function upgrade(w: WorldState, ctx: Ctx): WorldState {
+  // Tot 0.10 waren er geen events
+  if (w.game) w.game.runs ??= [];
   if (!w.game || w.game.wave !== undefined) return w;
   type OldPlayer = Player & { codenames?: Record<number, string> };
   const old = w.game as Game & { round?: number; finished?: boolean };
   const game: Game = {
     id: old.id, hintMinutes: old.hintMinutes, wave: old.round ? 1 : 0, talk: !!old.finished,
     players: [], missions: [], deliveries: {}, vaultQuestions: {}, owners: old.owners, visits: [], letters: old.letters ?? [],
-    meets: [], pings: (old.pings ?? []).map((p) => ({ ...p, kind: "text" as const, repeat: null })), push: old.push ?? {},
+    meets: [], runs: [], pings: (old.pings ?? []).map((p) => ({ ...p, kind: "text" as const, repeat: null })), push: old.push ?? {},
   };
   for (const { codenames = {}, ...p } of old.players as OldPlayer[]) {
     delete (p as { score?: number }).score;
@@ -223,7 +235,7 @@ const pick = <T>(list: T[], ctx: Ctx): T => {
   return list[Math.floor(ctx.rand() * list.length)]!;
 };
 
-const shuffle = <T>(list: T[], ctx: Ctx): T[] => {
+export const shuffle = <T>(list: T[], ctx: Ctx): T[] => {
   const out = [...list];
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(ctx.rand() * (i + 1));
@@ -234,22 +246,22 @@ const shuffle = <T>(list: T[], ctx: Ctx): T[] => {
 
 // Zonder tekens die op elkaar lijken (0/o, 1/l/i)
 const ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
-const randomCode = (length: number, ctx: Ctx) =>
+export const randomCode = (length: number, ctx: Ctx) =>
   Array.from({ length }, () => ALPHABET[Math.floor(ctx.rand() * ALPHABET.length)]).join("");
 
 const normalize = (s: string) =>
   s.normalize("NFD").replace(/[^a-z]/gi, "").toLowerCase();
 
-const needGame = (w: WorldState): Game => {
+export const needGame = (w: WorldState): Game => {
   if (!w.game) throw new GameError("Er loopt nog geen spel. Vraag de gastheer of gastvrouw om er een te starten.");
   return w.game;
 };
-const byId = (game: Game, id: string): Player => {
+export const byId = (game: Game, id: string): Player => {
   const p = game.players.find((x) => x.id === id);
   if (!p) throw new GameError("Deze speler bestaat niet.");
   return p;
 };
-const cardOf = (w: WorldState, code: string): Card => {
+export const cardOf = (w: WorldState, code: string): Card => {
   const c = w.cards.find((x) => x.code === code);
   if (!c) throw new GameError("Dit kaartje hoort niet bij het spel.");
   return c;
@@ -257,7 +269,7 @@ const cardOf = (w: WorldState, code: string): Card => {
 const owns = (w: WorldState, game: Game, playerId: string, kind: CardKind) =>
   w.cards.some((c) => c.kind === kind && game.owners[c.code] === playerId);
 
-const addLog = (p: Player, text: string, ctx: Ctx) => {
+export const addLog = (p: Player, text: string, ctx: Ctx) => {
   p.log.unshift({ at: ctx.now, text });
   p.log.length = Math.min(p.log.length, 30);
 };
@@ -372,13 +384,14 @@ export function subscribePush(w: WorldState, player: Player, sub: { endpoint: st
 export function releasePings(w: WorldState, ctx: Ctx) {
   const game = w.game;
   if (!game) return;
+  advanceRuns(w, game, ctx);
   for (const ping of [...game.pings]) {
     if (ping.sent || ping.at > ctx.now) continue;
     ping.sent = true;
     ping.from = textOf(w, "sender");
     // Pas nu, want het verhaal kan veranderd zijn sinds hij is klaargezet
     if (ping.kind !== "text") ping.text = textOf(w, ping.kind);
-    ping.queue = Object.entries(game.push).filter(([, s]) => byId(game, s.playerId).present).map(([e]) => e);
+    ping.queue = Object.entries(game.push).filter(([, s]) => byId(game, s.playerId).present && (!ping.to || ping.to.includes(s.playerId))).map(([e]) => e);
     if (ping.kind === "mission") game.wave++;
     if (ping.kind === "hint") for (const p of game.players.filter((p) => p.present)) hintFor(w, game, p, ctx);
     if (ping.repeat && ping.repeat.left > 0) {
@@ -388,6 +401,13 @@ export function releasePings(w: WorldState, ctx: Ctx) {
       game.pings.push({ ...ping, id: randomCode(8, ctx), at, sent: false, queue: [], reached: 0, failed: 0, repeat: { minutes, left: left - 1 } });
     }
   }
+}
+
+/** Een bericht dat het spel zelf meteen verstuurt */
+export function pushPing(game: Game, ping: Pick<Ping, "text" | "to" | "hidden">, ctx: Ctx) {
+  game.pings.push({ id: randomCode(8, ctx), kind: "text", at: ctx.now, repeat: null, sent: false, queue: [], reached: 0, failed: 0, ...ping });
+  const old = game.pings.filter((p) => p.to && p.sent && p.queue.length === 0);
+  if (old.length > MAX_PINGS) game.pings.splice(game.pings.indexOf(old[0]!), 1);
 }
 
 /** Liefst over een verstopte kaart die nog bijna niemand heeft */
@@ -427,6 +447,8 @@ export function nextPing(w: WorldState, now: number): number | null {
   const pings = w.game?.pings ?? [];
   if (pings.some((p) => p.queue.length > 0)) return now;
   const times = pings.filter((p) => !p.sent).map((p) => p.at);
+  const run = w.game && nextRunTime(w.game);
+  if (typeof run === "number") times.push(run);
   return times.length > 0 ? Math.max(now, Math.min(...times)) : null;
 }
 
@@ -500,13 +522,16 @@ function sideMission(w: WorldState, game: Game, player: Player, ctx: Ctx): Missi
   return options.length === 0 ? null : pick(fresh.length > 0 ? fresh : options, ctx);
 }
 
-/** Een gelukte missie levert een fiche en een nieuwe aanwijzing op */
-function finishMission(w: WorldState, game: Game, player: Player, m: Mission, ctx: Ctx): string {
-  m.done = true;
+/** Wie iets voor elkaar krijgt, verdient een fiche en een nieuwe aanwijzing */
+export function reward(w: WorldState, game: Game, player: Player, ctx: Ctx): string {
   player.chips++;
   const note = giveFact(game, player, ctx);
-  const chip = openPlaces(w).length > 0 ? " Je krijgt een fiche." : "";
-  return `Missie gelukt.${chip}${note ? ` Nieuw in je dossier: ${note}` : ""}`;
+  return [openPlaces(w).length > 0 && "Je krijgt een fiche.", note && `Nieuw in je dossier: ${note}`].filter(Boolean).join(" ");
+}
+
+function finishMission(w: WorldState, game: Game, player: Player, m: Mission, ctx: Ctx): string {
+  m.done = true;
+  return `Missie gelukt. ${reward(w, game, player, ctx)}`.trim();
 }
 
 /** Vooruitlopen mag: wat je al vond, telt mee zodra de missie komt */
@@ -762,12 +787,12 @@ export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): Car
   if (card.kind === "secret") {
     ensureMission(w, game, player, ctx);
     const { text, first } = openSecret(w, game, player, card, ctx);
-    return { kind: "secret", story: card.story ?? null, found: text, first };
+    return { kind: "secret", story: card.story ?? null, found: [...arrive(w, game, player, code, ctx), text].join(" "), first };
   }
 
   if (card.kind === "place") {
     ensureMission(w, game, player, ctx);
-    return placeView(w, game, player, card, ctx, card.enabled ? visit(w, game, player, code, ctx, card.action) : []);
+    return placeView(w, game, player, card, ctx, card.enabled ? [...arrive(w, game, player, code, ctx), ...visit(w, game, player, code, ctx, card.action)] : []);
   }
 
   if (card.kind === "vault") {
@@ -835,7 +860,7 @@ export function openAccount(w: WorldState, player: Player, code: string, ownerId
 
 // ---------- locaties ----------
 
-const openPlaces = (w: WorldState) => w.cards.filter((c) => c.kind === "place" && c.enabled);
+export const openPlaces = (w: WorldState) => w.cards.filter((c) => c.kind === "place" && c.enabled);
 /** Alles met een bezoekerslijst: de open locaties en de kluis */
 const traceable = (w: WorldState): { code: string; name: string }[] => {
   const places = openPlaces(w).map((c) => ({ code: c.code, name: c.name! }));
@@ -1157,6 +1182,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     disguises: player.disguises,
     confirm: wordsToConfirm(game, player).map((m) => ({ id: m.id, name: byId(game, m.playerId).name, word: m.word! })),
     chips: openPlaces(w).length > 0 ? player.chips : null,
+    tasks: tasksOf(w, game, player, ctx),
     missions: mine.filter((m) => !m.done).map((m) => missionView(w, game, m, ctx)),
     finished: mine.filter((m) => m.done).map((m) => ({
       type: m.type,
@@ -1165,7 +1191,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     known: game.players
       .filter((p) => player.cracked.includes(p.id) || player.met.includes(p.id))
       .map((p) => ({ name: p.name, codename: p.codename })),
-    pings: game.pings.filter((p) => p.sent).sort((a, b) => b.at - a.at).slice(0, 5).map(({ id, at, text, from }) => ({ id, at, text, from: from ?? null })),
+    pings: game.pings.filter((p) => p.sent && !p.hidden && (!p.to || p.to.includes(player.id))).sort((a, b) => b.at - a.at).slice(0, 5).map(({ id, at, text, from }) => ({ id, at, text, from: from ?? null })),
     notes: player.notes,
     log: player.log,
     guests: game.players.filter((p) => p.present).map((p) => p.name).sort((a, b) => a.localeCompare(b)),
@@ -1185,7 +1211,8 @@ function addCard(w: WorldState, kind: CardKind, ctx: Ctx) {
 }
 
 const inOpenMission = (w: WorldState, code: string) => !!w.game
-  && w.game.missions.some((m) => !m.done && (m.secretCode === code || m.places?.includes(code)));
+  && (w.game.missions.some((m) => !m.done && (m.secretCode === code || m.places?.includes(code)))
+    || w.game.runs.some((r) => isRunning(r) && r.steps.some((s) => s.place === code)));
 
 function checkPlace(rawName: string, action: string): { name: string; action: PlaceAction } {
   const name = rawName.trim().replace(/\s+/g, " ");
@@ -1237,7 +1264,7 @@ export const admin = {
       throw new GameError("Herhalen kan 1 tot 20 keer, met minstens 5 minuten ertussen.");
     if (game.pings.filter((p) => !p.sent).length >= MAX_PINGS) throw new GameError(`Er staan al ${MAX_PINGS} berichten klaar.`);
     game.pings.push({ id: randomCode(8, ctx), kind, at: at ?? ctx.now, text, repeat, sent: false, queue: [], reached: 0, failed: 0 });
-    const done = game.pings.filter((p) => p.sent && p.queue.length === 0);
+    const done = game.pings.filter((p) => !p.to && p.sent && p.queue.length === 0);
     if (done.length > MAX_PINGS) game.pings.splice(game.pings.indexOf(done[0]!), 1);
     releasePings(w, ctx);
   },
@@ -1285,7 +1312,7 @@ export const admin = {
     if (!ok(hintMinutes)) throw new GameError("Vul hele minuten in, van 1 tot 240.");
     w.game = {
       id: randomCode(8, ctx), hintMinutes, wave: 0, talk: false,
-      players: [], missions: [], deliveries: {}, vaultQuestions: {}, owners: {}, visits: [], letters: [], meets: [],
+      players: [], missions: [], deliveries: {}, vaultQuestions: {}, owners: {}, visits: [], letters: [], meets: [], runs: [],
       // Wat je voor vanavond hebt klaargezet, blijft staan
       pings: w.game?.pings.filter((p) => !p.sent) ?? [], push: {},
     };
@@ -1294,6 +1321,7 @@ export const admin = {
   setTalk(w: WorldState, talk: boolean) {
     const game = needGame(w);
     game.talk = talk;
+    if (talk) for (const r of game.runs) stopRun(w, r.id);
     if (talk) game.pings = game.pings.filter((p) => p.sent);
   },
   setPresent(w: WorldState, id: string, present: boolean, ctx: Ctx) {
@@ -1322,6 +1350,8 @@ export const admin = {
       if (free && !owns(w, w.game!, player.id, "pass")) claimCard(w, player, free.code);
     }
   },
+  saveEvent, deleteEvent, startEvent, stopRun,
+  addEventExamples: addExamples,
   setKnowsPlaces(w: WorldState, id: string, value: boolean) {
     byId(needGame(w), id).knowsPlaces = value;
   },
@@ -1331,6 +1361,7 @@ export const admin = {
     return {
       now: ctx.now,
       texts: Object.fromEntries(TEXT_KEYS.map((k) => [k, textOf(w, k)])) as Record<TextKey, string>,
+      ...eventsView(w),
       testers: g?.players.filter((p) => p.test).map((p) => ({ name: p.name, token: p.token })) ?? [],
       cards: w.cards.map((c) => ({
         // Kluiskaarten uit een eerdere versie konden een eigenaar hebben; die telt niet meer
@@ -1338,7 +1369,7 @@ export const admin = {
       })),
       game: g && {
         talk: g.talk, wave: g.wave, hintMinutes: g.hintMinutes,
-        pings: g.pings.map(({ queue, ...p }) => ({ ...p, waiting: queue.length })).sort((a, b) => a.at - b.at),
+        pings: g.pings.filter((p) => !p.to).map(({ queue, ...p }) => ({ ...p, waiting: queue.length })).sort((a, b) => a.at - b.at),
         players: g.players.map((p) => ({
           id: p.id, name: p.name, present: p.present, recovery: p.recovery,
           reachable: Object.values(g.push).some((s) => s.playerId === p.id),

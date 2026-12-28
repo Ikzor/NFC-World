@@ -4,6 +4,7 @@ import {
   actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, publicTexts, recordPush, recover, releasePings, reportGone, scan,
   setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
+import { reportSeen } from "./game/events";
 import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
 
@@ -136,15 +137,18 @@ export class World extends DurableObject<Env> {
       const before = JSON.stringify(stored);
       const ctx = rules();
       const world = upgrade(stored, ctx);
+      // Een late wekker mag niemand extra tijd geven
+      releasePings(world, ctx);
       const result = path.startsWith("/api/admin/")
         ? this.adminAction(path.slice(11), body, token, world, ctx)
         : this.playerAction(path.slice(5), body, token, ip, world, ctx);
-      if (JSON.stringify(world) !== before) this.ctx.storage.kv.put("world", world);
-      if (["/api/admin/addPing", "/api/admin/deletePing", "/api/admin/newGame", "/api/admin/setTalk"].includes(path)) {
-        // Pushdiensten willen weten van welke site een melding komt
-        this.ctx.storage.kv.put("origin", origin);
-        await this.planPings(world);
-      }
+      const changed = JSON.stringify(world) !== before;
+      if (changed) this.ctx.storage.kv.put("world", world);
+      const planned = ["addPing", "deletePing", "newGame", "setTalk", "startEvent", "stopRun"].some((a) => path === `/api/admin/${a}`);
+      // Pushdiensten willen weten van welke site een melding komt
+      if (planned) this.ctx.storage.kv.put("origin", origin);
+      // Een scan kan de volgende stap van een event openen
+      if (planned || (changed && nextPing(world, ctx.now) !== null)) await this.planPings(world);
       return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey, texts: publicTexts(world) }, { headers: { "cache-control": "no-store" } });
     } catch (e) {
       if (e instanceof GameError) return Response.json({ error: e.message }, { status: 409 });
@@ -212,6 +216,11 @@ export class World extends DurableObject<Env> {
         admin.addPing(w, { kind, text: str(b, "text"), at: b.at === null ? null : num(b, "at"), repeat }, ctx);
         break;
       }
+      case "saveEvent": admin.saveEvent(w, b.id === null ? null : str(b, "id"), b.name, b.steps, ctx); break;
+      case "deleteEvent": admin.deleteEvent(w, str(b, "id")); break;
+      case "addEventExamples": admin.addEventExamples(w, ctx); break;
+      case "startEvent": admin.startEvent(w, str(b, "id"), ctx); break;
+      case "stopRun": admin.stopRun(w, str(b, "id")); break;
       case "deletePing": admin.deletePing(w, str(b, "id")); break;
       case "setTalk": admin.setTalk(w, b.talk === true); break;
       case "setPresent": admin.setPresent(w, str(b, "id"), b.present === true, ctx); break;
@@ -286,6 +295,7 @@ export class World extends DurableObject<Env> {
       case "word": return reply(player, null, claimWord(w, player, str(b, "id")));
       case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));
       case "shadow": return reply(player, null, answerShadow(w, player, str(b, "id"), str(b, "code"), ctx));
+      case "seen": return reply(player, null, reportSeen(w, player, str(b, "id"), b.who === null ? null : str(b, "who"), ctx));
       case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");

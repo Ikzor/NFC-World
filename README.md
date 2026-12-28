@@ -84,6 +84,19 @@ Het verhaal staat los van de code. In `/beheer` onder **Verhaal** vul je in wie 
 - Het verhaal blijft staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
 - Zet het verhaal niet in deze repository, want gasten kunnen meelezen zolang die openbaar is.
 
+## Events
+
+Een event is een korte reeks opdrachten die op elkaar aansluiten. Speler 1 krijgt bijvoorbeeld de opdracht om op de bar te letten, en een minuut later moet speler 2 daar iets afleveren. In `/beheer` onder **Events** schrijf je ze zelf, of je begint met **Zet voorbeelden klaar**. Ze werken vanaf 2 spelers, tenzij er een hoger aantal bij staat.
+
+1. Tik op **Start**. Het spel kiest de spelers, en wie nog weinig te doen kreeg gaat voor.
+2. **Naar een plek gaan** is gelukt zodra de speler het kaartje op die plek scant, binnen de tijd.
+3. **Opletten** is gelukt als de speler een naam doorgeeft van iemand die daar in die tijd scande. Dat mag één keer, tot 5 minuten na afloop.
+4. Wie iets aflevert zonder dat de oplettende speler de goede naam doorgeeft, krijgt een extra fiche.
+
+Je hebt alleen kaartjes bij de locaties nodig. Een echt voorwerp mag, maar het spel controleert het niet. Een stap kan een tijd na de vorige beginnen, of pas als de vorige gelukt is. Mislukt die, dan vervalt de rest.
+
+Je events blijven staan als je een nieuw spel begint. Pas je een event aan, dan verandert er niets aan wat al loopt.
+
 ## Ping iedereen
 
 In `/beheer` onder **Spel** staat **Ping iedereen**. Je stuurt een missie, een hint of een eigen bericht. Dat kan meteen of op een vast tijdstip, en je kunt het om de zoveel minuten laten terugkomen. Pings die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.
@@ -115,7 +128,8 @@ npm run typecheck
 | Map | Inhoud |
 | --- | --- |
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
-| `src/game/content.ts` | Codenamen, dekmantels en locaties |
+| `src/game/events.ts` | Events: opdrachten die op elkaar aansluiten |
+| `src/game/content.ts` | Codenamen, dekmantels, locaties en voorbeeldevents |
 | `src/server.ts` | API en opslag |
 | `src/push.ts` | Meldingen versleutelen en versturen |
 | `src/client/` | Spelpagina, beheerpagina en NFC |

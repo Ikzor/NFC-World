@@ -1,3 +1,5 @@
+export const MINUTE = 60_000;
+
 export type FactKey = "drink" | "city" | "pet";
 export const FACT_KEYS: FactKey[] = ["drink", "city", "pet"];
 
@@ -94,7 +96,7 @@ export const TEXTS = {
   sender: { label: "Wie stuurt de missies en berichten", value: "de Dienst" },
   title: { label: "Titel op de startpagina", value: "Vertrouw niemand." },
   intro: { label: "Welkom bij het aanmelden", value: "Je bent zojuist gerekruteerd. Onder welke naam kent men je hier?" },
-  mission: { label: "Melding bij een missie voor iedereen", value: "Er is een nieuwe missie voor u. Open uw dossier." },
+  mission: { label: "Melding bij een missie of opdracht", value: "Er is een nieuwe missie voor u. Open uw dossier." },
   hint: { label: "Melding bij een hint voor iedereen", value: "U weet nu iets meer. Open uw dossier." },
   quiet: {
     label: "Als er geen missie wacht",
@@ -132,3 +134,41 @@ export const TEXTS = {
 } satisfies Record<string, { label: string; value: string; lines?: true }>;
 export type TextKey = keyof typeof TEXTS;
 export const TEXT_KEYS = Object.keys(TEXTS) as TextKey[];
+
+/**
+ * Voorbeelden van events, om mee te beginnen en in /beheer aan te passen.
+ * ?1 en ?2 zijn locaties die het spel bij elke start zelf kiest.
+ */
+export const EVENT_EXAMPLES = [
+  {
+    name: "De overdracht",
+    steps: [
+      { role: 1, kind: "watch", start: "time", wait: 0, place: "?1", minutes: 7, text: "Binnen een paar minuten levert iemand iets af bij {plek}. Zoek een plek met goed zicht, neem iets te drinken mee en onthoud wie het is." },
+      { role: 2, kind: "go", start: "time", wait: 1, place: "?1", minutes: 5, text: "Breng een servet naar {plek} en laat het daar achter alsof het niets betekent. Er kijkt iemand mee. Zorg dat die niets doorheeft." },
+    ],
+  },
+  {
+    name: "De estafette",
+    steps: [
+      { role: 1, kind: "go", start: "time", wait: 0, place: "?1", minutes: 10, text: "Ga naar {plek}. Daar hoor je wat er van je verwacht wordt. Kom alleen." },
+      { role: 1, kind: "watch", start: "done", wait: 0, place: "?2", minutes: 8, text: "Goed dat je er was. Er is een tweede agent onderweg naar {plek}. We willen weten wie dat is." },
+      { role: 2, kind: "go", start: "time", wait: 1, place: "?2", minutes: 6, text: "Ga naar {plek} en kijk daar of alles nog op zijn plaats staat. Je wordt mogelijk gevolgd. Loop dus niet in een rechte lijn." },
+    ],
+  },
+  {
+    name: "De tussenpersoon",
+    steps: [
+      { role: 1, kind: "watch", start: "time", wait: 0, place: "?1", minutes: 12, text: "Bij {plek} wisselt vanavond iets van eigenaar. Er zijn twee mensen bij betrokken. Eén naam is genoeg." },
+      { role: 2, kind: "go", start: "time", wait: 1, place: "?1", minutes: 5, text: "Leg iets kleins neer bij {plek}. Een muntje, een kurk, wat je maar hebt. Iemand haalt het zo op. Blijf niet staan kijken." },
+      { role: 3, kind: "go", start: "done", wait: 1, place: "?1", minutes: 5, text: "Bij {plek} ligt sinds kort iets kleins dat daar niet hoort. Haal het op voordat een ander dat doet." },
+    ],
+  },
+  {
+    name: "Er zit een lek",
+    steps: [
+      { role: 0, kind: "note", start: "time", wait: 0, place: "", minutes: 0, text: "Er zit een lek in deze kamer. Doe vooral gewoon." },
+      { role: 1, kind: "watch", start: "time", wait: 1, place: "?1", minutes: 8, text: "Het lek laat zich binnenkort zien bij {plek}. Kijk wie er komt en zeg er nog niets over." },
+      { role: 2, kind: "go", start: "time", wait: 1, place: "?1", minutes: 6, text: "Ze denken dat er een lek is, en ze denken aan jou. Haal bij {plek} weg wat je daar hebt laten liggen." },
+    ],
+  },
+];

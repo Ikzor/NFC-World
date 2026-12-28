@@ -1,5 +1,6 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
 import type { PlaceAction, TextKey } from "./content";
+import type { GameEvent, RunStep, StepKind } from "./events";
 import type { CardKind, MissionType, PingKind, SecretContent } from "./engine";
 
 export interface MissionView {
@@ -25,6 +26,19 @@ export interface MissionView {
   nextHintAt: number | null;
 }
 
+/** Een opdracht uit een event */
+export interface TaskView {
+  id: string;
+  kind: "go" | "watch";
+  text: string;
+  place: string;
+  from: string;
+  until: number;
+  /** Bij opletten: de tijd is om, nu nog doorgeven wie je zag */
+  over: boolean;
+  people: { id: string; name: string }[];
+}
+
 export interface MeView {
   /** Tijd om na te praten */
   talk: boolean;
@@ -40,6 +54,8 @@ export interface MeView {
   confirm: { id: string; name: string; word: string }[];
   /** null als er geen locaties zijn */
   chips: number | null;
+  /** Opdrachten uit events, met een tijdslimiet */
+  tasks: TaskView[];
   /** Openstaande missies, nieuwste eerst */
   missions: MissionView[];
   finished: { type: MissionType; note: string | null }[];
@@ -92,6 +108,9 @@ export interface PlayerResponse {
 export interface AdminView {
   now: number;
   texts: Record<TextKey, string>;
+  events: (GameEvent & { players: number })[];
+  /** Laatst gestarte events, nieuwste eerst */
+  runs: { id: string; name: string; startedAt: number; running: boolean; steps: { kind: StepKind; state: RunStep["state"] }[] }[];
   /** Alleen van testspelers krijgt de beheerder een sleutel */
   testers: { name: string; token: string }[];
   cards: {
