@@ -1214,13 +1214,15 @@ function missionView(w: WorldState, game: Game, m: Mission, ctx: Ctx): MissionVi
   return view;
 }
 
+const canReach = (game: Game, id: string) => Object.values(game.push).some((s) => s.playerId === id);
+
 export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
   const game = needGame(w);
   ensureMission(w, game, player, ctx);
   const mine = game.missions.filter((m) => m.playerId === player.id).reverse();
   return {
     talk: game.talk,
-    name: player.name, present: player.present, recovery: player.recovery,
+    name: player.name, present: player.present, recovery: player.recovery, reachable: canReach(game, player.id),
     codename: player.codename,
     cover: FACT_KEYS.map((f) => factView(player, f)),
     hasPass: owns(w, game, player.id, "pass"),
@@ -1435,7 +1437,7 @@ export const admin = {
         pings: g.pings.filter((p) => !p.to).map(({ queue, ...p }) => ({ ...p, waiting: queue.length })).sort((a, b) => a.at - b.at),
         players: g.players.map((p) => ({
           id: p.id, name: p.name, present: p.present, recovery: p.recovery,
-          reachable: Object.values(g.push).some((s) => s.playerId === p.id),
+          reachable: canReach(g, p.id),
           hasPass: owns(w, g, p.id, "pass"), knowsPlaces: p.knowsPlaces,
         })),
       },

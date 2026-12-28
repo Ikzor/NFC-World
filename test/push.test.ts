@@ -91,6 +91,7 @@ describe("berichten", () => {
     recordPush(w, jobs[1]!.pingId, "https://push/1", "gone");
     expect(admin.view(w, ctx).game!.pings[0]).toMatchObject({ reached: 1, failed: 1, waiting: 0 });
     expect(admin.view(w, ctx).game!.players.map((p) => p.reachable)).toEqual([true, false, true]);
+    expect(w.game!.players.map((p) => meView(w, p, ctx).reachable)).toEqual([true, false, true]);
     expect(nextPing(w, ctx.now)).toBe(null);
   });
 

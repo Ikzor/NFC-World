@@ -47,6 +47,8 @@ export interface MeView {
   name: string;
   present: boolean;
   recovery: string;
+  /** Meldingen staan aan, op welke telefoon of in welke browser dan ook */
+  reachable: boolean;
   codename: string;
   cover: { label: string; value: string }[];
   hasPass: boolean;

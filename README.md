@@ -108,7 +108,7 @@ In `/beheer` onder **Spel** staat **Ping iedereen**. Je stuurt een missie, een h
 Gasten doen dit één keer:
 
 - **Android:** tik in het spel op **Zet meldingen aan** en sta het toe.
-- **iPhone (vanaf iOS 16.4):** zet het spel eerst op het beginscherm, open het daar en vul de herstelcode in. Tik dan op **Zet meldingen aan**. De stappen en de code staan in het spel.
+- **iPhone (vanaf iOS 16.4):** zet het spel eerst op het beginscherm, open het daar en vul de herstelcode in. Tik dan op **Zet meldingen aan**. De stappen en de code staan in het spel. Een kaartje opent altijd Safari, ook met het spel op het beginscherm. Alleen op een iPhone meldt het spel dat, met of je bent aangemeld en of meldingen aanstaan.
 
 Wie geen meldingen aanzet, ziet het bericht op de spelpagina. Een telefoon op stil of met Niet storen aan geeft geen geluid.
 

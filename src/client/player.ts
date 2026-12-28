@@ -1,7 +1,7 @@
 import type { CardView, MeView, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
 import { $, ApiError, clock, dayAndTime, confirmButton, h, post, showVersion } from "./dom";
 import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
-import { isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
+import { iphoneNote, isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 
 const codeIn = (path: string) => path.match(/^\/k\/([a-z0-9]+)$/)?.[1] ?? null;
@@ -145,7 +145,7 @@ const factList = (facts: { label: string; value: string }[]) =>
 
 // ---------- niet aangemeld ----------
 
-function welcome(): HTMLElement[] {
+function welcome(): (HTMLElement | false)[] {
   const joinable = card?.kind === "game";
   return [
     h("section", { class: "hero" },
@@ -154,6 +154,7 @@ function welcome(): HTMLElement[] {
         ? texts?.intro ?? ""
         : "Scan de gamekaart bij de deur om mee te spelen."),
       joinable && form("Je naam", "Meld je aan", { name: "naam", maxlength: "20" }, (name) => void call("join", { code: cardCode, name }, true))),
+    !joinable && iphoneNote(null),
     h("details", { class: "panel", open: isInstalled() },
       h("summary", {}, "Ik deed al mee"),
       form("Herstelcode", "Ga verder", { name: "herstelcode", maxlength: "10", autocapitalize: "characters" },
@@ -386,7 +387,8 @@ function home(v: MeView): (HTMLElement | false | null)[] {
   return [
     v.talk && talkPanel(),
     ...v.tasks.map(taskPanel),
-    notifyPanel(v.recovery, () => void enableNotifications()),
+    iphoneNote(v),
+    notifyPanel(v.recovery, v.reachable, () => void enableNotifications()),
     v.present && !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
     ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, `Een vraag van ${texts?.sender}`),

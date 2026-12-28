@@ -31,14 +31,24 @@ export async function subscribe(key: string): Promise<{ endpoint: string; p256dh
   return { endpoint: sub.endpoint, p256dh, auth };
 }
 
-export function notifyPanel(recovery: string, enable: () => void): HTMLElement | false {
+/** Een iPhone opent kaartjes altijd in Safari; dat beginscherm en Safari elkaar niet kennen, moet de speler weten. */
+export function iphoneNote(player: { name: string; reachable: boolean } | null): HTMLElement | false {
+  if (!isApplePhone()) return false;
+  const check = (ok: boolean, yes: string, no: string) => h("li", {}, ok ? `✓ ${yes}` : `✗ ${no}`);
+  return h("div", { class: "small checks" }, h("p", {}, "Scannen opent Safari. Dat hoort zo."),
+    h("ul", {},
+      check(!!player, `Je bent aangemeld als ${player?.name}.`, `Je bent hier nog niet aangemeld. Speelde je al ${isInstalled() ? "in Safari" : "vanaf je beginscherm"}? Vul dan hieronder je herstelcode in.`),
+      player && check(player.reachable, "Meldingen staan aan.", "Meldingen staan uit. Dat mag, je kunt gewoon meespelen.")));
+}
+
+export function notifyPanel(recovery: string, reachable: boolean, enable: () => void): HTMLElement | false {
   switch (notifyState()) {
     case "ask": return h("section", { class: "panel todo" }, h("h2", {}, "Blijf bereikbaar"),
       h("p", {}, "Af en toe krijgt iedereen tegelijk een geheim bericht op de telefoon."),
       h("button", { type: "button", click: enable }, "Zet meldingen aan"));
     case "blocked": return h("p", { class: "small" },
       "Meldingen staan uit voor deze site. Zet ze aan bij de instellingen van je telefoon of browser. Berichten komen ook hier op de pagina.");
-    case "iphone": return h("details", { class: "panel" }, h("summary", {}, "Meldingen op je iPhone"),
+    case "iphone": return !reachable && h("details", { class: "panel" }, h("summary", {}, "Meldingen op je iPhone"),
       h("ol", {},
         h("li", {}, "Tik op Deel en kies “Zet op beginscherm”."),
         h("li", {}, "Open het spel vanaf je beginscherm."),
