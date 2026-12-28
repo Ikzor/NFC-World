@@ -12,6 +12,8 @@ export interface MissionView {
   candidates?: string[];
   /** Alleen bij onderscheppen */
   contactName?: string;
+  /** Waar de kluisjes zijn */
+  breakInAt?: string;
   facts: { label: string; value: string }[];
   hints: string[];
   /** Alleen bij zoeken */
@@ -77,10 +79,9 @@ export type CardView =
   | { kind: "ownPass" }
   | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; toast: string | null }
   | {
-      kind: "account"; id: string; owner: string; blockedUntil: number | null;
+      kind: "locker"; id: string; owner: string; blockedUntil: number | null;
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
-  | { kind: "vault"; accounts: { id: string; name: string }[]; visitors: Visitor[]; trace: Trace | null }
   | { kind: "toast"; owner: string; left: number }
   | {
       kind: "place"; name: string; action: PlaceAction; text: string; sentences: string[]; notices: string[]; active: boolean;
@@ -89,6 +90,8 @@ export type CardView =
       button: string | null; cost: number; againAt: number | null; chipAt: number | null;
       letter: string | null;
       people: { id: string; name: string }[];
+      /** Van wie er kluisjes zijn */
+      lockers: { id: string; name: string }[];
       elsewhere: { code: string; name: string }[];
       busy: { name: string; count: number }[];
     }

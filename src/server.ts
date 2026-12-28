@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, publicTexts, recordPush, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, join, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
   setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
 import { reportSeen } from "./game/events";
@@ -193,7 +193,7 @@ export class World extends DurableObject<Env> {
       case "createSet": admin.createSet(w, num(b, "players"), ctx); break;
       case "addCard": {
         const kind = str(b, "kind");
-        if (!["game", "pass", "vault", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
+        if (!["game", "pass", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
         admin.addCard(w, kind as CardKind, ctx);
         break;
       }
@@ -272,11 +272,11 @@ export class World extends DurableObject<Env> {
         const message = answerPass(w, player, str(b, "code"), str(b, "codename"), ctx);
         return reply(player, scan(w, player, str(b, "code"), ctx), message);
       }
-      case "account": return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx));
-      case "vault": {
+      case "locker": return reply(player, openLocker(w, player, str(b, "code"), str(b, "target"), ctx));
+      case "crack": {
         const attempt = b.picklock === true ? "picklock" as const : { answer: str(b, "answer") };
-        const message = crackVault(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
-        return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx), message);
+        const message = crackLocker(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
+        return reply(player, openLocker(w, player, str(b, "code"), str(b, "target"), ctx), message);
       }
       case "place": {
         const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);

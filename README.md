@@ -32,7 +32,7 @@ Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
-- Er is één algemene kluis. Leg die op een vaste plek. Bij meer dan 20 spelers maakt de set er een extra bij; elke kluiskaart opent dezelfde kluis.
+- **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij meer dan 20 spelers maakt de set er een tweede plek bij. Iedereen heeft één kluisje, dat je op beide plekken kunt openen. Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
 - Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
@@ -47,9 +47,9 @@ Spelen kan met 2 tot 60 spelers. Met 2 of 3 mensen is het een duel in plaats van
 
 ## Locaties, sporen en fiches
 
-Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen.
+Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen.
 
-Voor elke locatie en de kluis geldt:
+Voor elke locatie geldt:
 
 - Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers, en minder als jullie met 2 of 3 zijn), en je komt er zelf bij.
 - Je spoor wissen kost 1 fiche. Iedereen begint met 2 fiches.
@@ -64,6 +64,7 @@ Voor elke locatie en de kluis geldt:
 | Schuur | Eén keer per halfuur een vermomming: je volgende spoor krijgt een valse codenaam |
 | Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
+| Kluisjes | Je eigen gegevens bekijken, of in het kluisje van een ander de codenaam vinden |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 

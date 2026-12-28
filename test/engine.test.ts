@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackVault, emptyWorld, join, meView, openAccount, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, meView, openLocker, recover, releasePings, reportGone, scan,
   setPresent, toastWith, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 
@@ -41,7 +41,7 @@ function addPlayer(w: WorldState, gameCard: string, name: string, ctx: Ctx) {
 }
 const passOf = (w: WorldState, p: Player) =>
   w.cards.find((c) => c.kind === "pass" && w.game!.owners[c.code] === p.id)!.code;
-const vaultCode = (w: WorldState) => w.cards.find((c) => c.kind === "vault")!.code;
+const lockersCode = (w: WorldState) => w.cards.find((c) => c.action === "lockers")!.code;
 
 /** Zoekt een verdeling met een jager van beide soorten op hetzelfde contact */
 function duel() {
@@ -137,14 +137,14 @@ describe("kleine groepen", () => {
     expect([...seen].sort()).toEqual(types.filter((t) => !(t === "contact" && n < 3) && !(t === "toast" && n < 4)));
   });
 
-  test("2 spelers: de kluis geeft de codenaam, daarna de pas", () => {
+  test("2 spelers: het kluisje geeft de codenaam, daarna de pas", () => {
     const { w, ctx, players } = setup(2);
     const [a, b] = players as [Player, Player];
     ping(w, ctx);
     expect(viewOf(w, a, ctx).type).toBe("intercept");
-    const v = openAccount(w, a, vaultCode(w), b.id, ctx);
-    if (v.kind !== "account") throw new Error();
-    crackVault(w, a, vaultCode(w), b.id, { answer: v.options.find((o) => Object.values(b.cover).includes(o))! }, ctx);
+    const v = openLocker(w, a, lockersCode(w), b.id, ctx);
+    if (v.kind !== "locker") throw new Error();
+    crackLocker(w, a, lockersCode(w), b.id, { answer: v.options.find((o) => Object.values(b.cover).includes(o))! }, ctx);
     answerPass(w, a, passOf(w, b), meView(w, a, ctx).known[0]!.codename, ctx);
     expect([a.chips, b.chips]).toEqual([3, 3]);
     expect(meView(w, a, ctx)).toMatchObject({ missions: [], finished: [{ type: "intercept", note: null }] });
@@ -198,48 +198,88 @@ describe("pas scannen", () => {
   });
 });
 
-describe("kluis", () => {
+describe("kluisjes", () => {
   test("goed antwoord toont de codenaam, eigenaar weet niet wie", () => {
     const { w, ctx, rival, contact } = duel();
-    const code = vaultCode(w);
-    const view = openAccount(w, rival, code, contact.id, ctx);
-    if (view.kind !== "account") throw new Error();
-    expect(openAccount(w, rival, code, contact.id, ctx)).toEqual(view); // zelfde antwoorden bij herladen
+    const code = lockersCode(w);
+    const view = openLocker(w, rival, code, contact.id, ctx);
+    if (view.kind !== "locker") throw new Error();
+    expect(openLocker(w, rival, code, contact.id, ctx)).toEqual(view); // zelfde antwoorden bij herladen
     expect(new Set(view.options).size).toBe(4);
     const right = view.options.find((o) => Object.values(contact.cover).includes(o))!;
-    crackVault(w, rival, code, contact.id, { answer: right }, ctx);
-    expect(openAccount(w, rival, code, contact.id, ctx)).toMatchObject({ codename: contact.codename });
+    crackLocker(w, rival, code, contact.id, { answer: right }, ctx);
+    expect(openLocker(w, rival, code, contact.id, ctx)).toMatchObject({ codename: contact.codename });
     expect(contact.log[0]!.text).not.toContain(rival.name);
   });
   test("fout antwoord sluit 15 minuten en verraadt de dader; loper werkt dan nog", () => {
     const { w, ctx, rival, contact } = duel();
-    const code = vaultCode(w);
-    const view = openAccount(w, rival, code, contact.id, ctx);
-    if (view.kind !== "account") throw new Error();
+    const code = lockersCode(w);
+    const view = openLocker(w, rival, code, contact.id, ctx);
+    if (view.kind !== "locker") throw new Error();
     const wrong = view.options.find((o) => !Object.values(contact.cover).includes(o))!;
-    crackVault(w, rival, code, contact.id, { answer: wrong }, ctx);
+    crackLocker(w, rival, code, contact.id, { answer: wrong }, ctx);
     expect(contact.log[0]!.text).toContain(rival.name);
-    expect(() => crackVault(w, rival, code, contact.id, { answer: wrong }, ctx)).toThrow(/dicht/);
-    expect(() => crackVault(w, rival, code, contact.id, "picklock", ctx)).toThrow(/geen loper/);
+    expect(() => crackLocker(w, rival, code, contact.id, { answer: wrong }, ctx)).toThrow(/dicht/);
+    expect(() => crackLocker(w, rival, code, contact.id, "picklock", ctx)).toThrow(/geen loper/);
     rival.picklocks = 1;
-    expect(crackVault(w, rival, code, contact.id, "picklock", ctx)).toBe("Gekraakt!");
+    expect(crackLocker(w, rival, code, contact.id, "picklock", ctx)).toBe("Gekraakt!");
     expect(rival.picklocks).toBe(0);
   });
 });
 
-test("algemene kluis: iedereen kiest een account, ook met oude persoonlijke kluiskaarten", () => {
-  const { w, ctx, players, game, contact } = duel();
-  admin.addCard(w, "vault", ctx);
-  const old = w.cards.at(-1)!.code;
-  game.owners[old] = players[0]!.id; // zo bewaarde de vorige versie een eigenaar
-  for (const code of [vaultCode(w), old]) {
+test("elk kaartje van de kluisjes toont iedereen behalve jezelf, zonder codenamen", () => {
+  const { w, ctx, players, contact } = duel();
+  admin.addPlace(w, "De zolder", "lockers", ctx);
+  const extra = w.cards.at(-1)!.code;
+  for (const code of [lockersCode(w), extra]) {
     const view = scan(w, players[0]!, code, ctx);
-    if (view.kind !== "vault") throw new Error();
-    expect(view.accounts.map((a) => a.name)).toEqual(players.slice(1).map((p) => p.name));
+    if (view.kind !== "place") throw new Error();
+    expect(view.lockers.map((a) => a.name)).toEqual(players.slice(1).map((p) => p.name));
     expect(JSON.stringify(view)).not.toContain(contact.codename);
+    // Zonder andere locaties spelen fiches en sporen niet mee
+    expect(view.trace).toBeNull();
   }
-  expect(() => openAccount(w, players[0]!, old, players[0]!.id, ctx)).toThrow(/eigen account/);
-  admin.deleteCard(w, old);
+  expect(meView(w, players[0]!, ctx).chips).toBeNull();
+  expect(() => openLocker(w, players[0]!, extra, players[0]!.id, ctx)).toThrow(/eigen kluisje/);
+  expect(() => openLocker(w, players[0]!, passOf(w, contact), contact.id, ctx)).toThrow(/geen kluisjes/);
+});
+
+test("de laatste kluisjes gaan niet dicht zolang iemand er een codenaam moet vinden", () => {
+  const { w, ctx } = duel();
+  const code = lockersCode(w);
+  expect(() => admin.setPlace(w, code, "De kluisjes", "lockers", false, "")).toThrow(/nodig/);
+  expect(() => admin.setPlace(w, code, "De kluisjes", "bar", true, "")).toThrow(/nodig/);
+  expect(() => admin.deleteCard(w, code)).toThrow(/in gebruik/);
+  admin.setPlace(w, code, "De garderobe", "lockers", true, "Hang je jas op.");
+  admin.addPlace(w, "De zolder", "lockers", ctx);
+  admin.setPlace(w, code, "De garderobe", "lockers", false, "");
+});
+
+test("zonder kluisjes komt er geen missie die ze nodig heeft", () => {
+  for (const n of [2, 5]) for (let seed = 0; seed < 20; seed++) {
+    const { w, ctx, players, game } = setup(n, seed, true);
+    admin.setPlace(w, lockersCode(w), "De kluisjes", "lockers", false, "");
+    for (let i = 0; i < 4; i++) { ping(w, ctx); players.forEach((p) => meView(w, p, ctx)); }
+    expect(game.missions.length).toBeGreaterThan(0);
+    expect(game.missions.some((m) => m.type === "intercept")).toBe(false);
+  }
+});
+
+test("kluiskaarten uit 0.11 worden locaties, met dezelfde code en bezoekers", () => {
+  const { w, ctx, players } = setup(5, 1, true);
+  const card = w.cards.find((c) => c.action === "lockers")!;
+  scan(w, players[1]!, card.code, ctx);
+  const old = JSON.parse(JSON.stringify(w).replaceAll(card.code, "vault"));
+  const c = old.cards.find((x: { code: string }) => x.code === "vault");
+  for (const k of ["name", "action", "enabled"]) delete c[k];
+  Object.assign(c, { code: card.code, kind: "vault", number: 1 });
+  old.cards.push({ ...c, code: "tweede", number: 2 });
+  const next = upgrade(old, ctx);
+  expect(next.cards.filter((x) => x.action === "lockers").map((x) => [x.code, x.name, x.enabled]))
+    .toEqual([[card.code, "De kluisjes", true], ["tweede", "De kluisjes 2", true]]);
+  const view = scan(next, next.game!.players[0]!, card.code, ctx);
+  expect(view).toMatchObject({ kind: "place", visitors: [{ name: players[1]!.codename }] });
+  expect(JSON.stringify(next)).not.toMatch(/"vault"/);
 });
 
 test("geheime kaart: missie gelukt, inhoud één keer", () => {
@@ -459,14 +499,14 @@ describe("locaties", () => {
     expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: "Vertrouw {naam} niet.", about: p.id }, s.ctx)).toThrow(/nog niet/);
   });
 
-  test("stamgast: drie lijsten tegelijk, waaronder de kluis", () => {
+  test("stamgast: drie lijsten tegelijk, waaronder de kluisjes", () => {
     const s = start();
     const p = s.players[0]!;
-    give(s, p, { type: "regular", places: [s.at("bar"), s.at("lab"), "vault"] });
+    give(s, p, { type: "regular", places: [s.at("bar"), s.at("lab"), s.at("lockers")] });
     s.go(p, "bar");
     s.go(p, "lab");
     expect(p.chips).toBe(2);
-    scan(s.w, p, vaultCode(s.w), s.ctx);
+    scan(s.w, p, lockersCode(s.w), s.ctx);
     expect(p.chips).toBe(3);
   });
 
@@ -540,7 +580,7 @@ describe("locaties", () => {
   test("beheer: aanvullen, hernoemen, uitzetten", () => {
     const s = start();
     admin.addPlaces(s.w, s.ctx);
-    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(8);
+    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(9);
     s.game.missions = [];
     admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false, "");
     expect(s.go(s.players[0]!, "stock")).toMatchObject({ name: "De zolder", active: false });

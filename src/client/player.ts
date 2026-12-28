@@ -166,7 +166,7 @@ function welcome(): HTMLElement[] {
 const atPlace = (body: object) => void call("place", { code: cardCode, ...body });
 const chips = (n: number) => (n === 1 ? "1 fiche" : `${n} fiches`);
 
-/** De bezoekerslijst en je eigen spoor; gelijk op elke locatie en bij de kluis */
+/** De bezoekerslijst en je eigen spoor; gelijk op elke locatie */
 function traces(visitors: Visitor[], trace: Trace): HTMLElement {
   return h("div", { class: "traces" },
     h("h3", {}, "Wie was hier"),
@@ -212,6 +212,11 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
   }
   if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
     h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
+  if (c.action === "lockers") body.push(
+    button("Bekijk mijn kluisje", () => { card = null; message = null; render(); document.querySelector("#identity")?.scrollIntoView(); }),
+    h("h3", {}, "Of breek in bij"),
+    c.lockers.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
+      : h("div", { class: "answers" }, ...c.lockers.map((p) => button(p.name, () => void call("locker", { code: cardCode, target: p.id }), "quiet"))));
   if (c.trace) body.push(traces(c.visitors, c.trace));
   return h("section", { class: "panel scan" }, h("h2", {}, c.name), ...body.filter((b): b is Node | string => !!b));
 }
@@ -236,29 +241,21 @@ function cardPanel(c: CardView): HTMLElement | null {
           : c.blockedUntil ? wait(c.blockedUntil)
           : form("Welke codenaam noemde je?", "Haal de informatie op", { name: "codenaam", maxlength: "40" },
             (codename) => void call("pass", { code: cardCode, codename })));
-    case "vault":
-      return panel("De kluis",
-        h("button", { type: "button", click: () => { card = null; message = null; render(); document.querySelector("#account")?.scrollIntoView(); } }, "Bekijk mijn account"),
-        h("h3", {}, "Of breek in bij"),
-        c.accounts.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
-          : h("div", { class: "answers" }, ...c.accounts.map((a) =>
-            h("button", { type: "button", class: "quiet", click: () => void call("account", { code: cardCode, target: a.id }) }, a.name))),
-        c.trace && traces(c.visitors, c.trace));
     case "place": return placePanel(c);
     case "toast": return panel(`De pas van ${c.owner}`, h("p", {}, c.left === 0
       ? "Proost! Dat waren er drie."
       : `Geteld. Scan binnen 2 minuten nog ${c.left === 1 ? "1 pas" : `${c.left} passen`}.`));
-    case "account": {
-      const back = h("button", { type: "button", class: "quiet", click: () => void call("scan", { code: cardCode }) }, "Terug naar de kluis");
-      if (c.codename) return panel(`Het account van ${c.owner}`, h("p", {}, "Codenaam:"), h("p", { class: "codename" }, c.codename), back);
-      return panel(`Het account van ${c.owner}`,
+    case "locker": {
+      const back = h("button", { type: "button", class: "quiet", click: () => void call("scan", { code: cardCode }) }, "Terug naar de kluisjes");
+      if (c.codename) return panel(`Het kluisje van ${c.owner}`, h("p", {}, "Er ligt een kaartje in met de codenaam:"), h("p", { class: "codename" }, c.codename), back);
+      return panel(`Het kluisje van ${c.owner}`,
         ...(c.blockedUntil ? [wait(c.blockedUntil)] : [
           h("p", {}, c.question),
           h("p", { class: "small" }, "Een fout antwoord verraadt je. Weet je het niet, loop dan rustig weg."),
           h("div", { class: "answers" }, ...c.options.map((answer) =>
-            h("button", { type: "button", class: "quiet", click: () => void call("vault", { code: cardCode, target: c.id, answer }) }, answer))),
+            h("button", { type: "button", class: "quiet", click: () => void call("crack", { code: cardCode, target: c.id, answer }) }, answer))),
         ]),
-        c.canPick && h("button", { type: "button", click: () => void call("vault", { code: cardCode, target: c.id, picklock: true }) }, "Gebruik je loper"),
+        c.canPick && h("button", { type: "button", click: () => void call("crack", { code: cardCode, target: c.id, picklock: true }) }, "Gebruik je loper"),
         back);
     }
     case "secret": return panel(c.first ? "Geheime kaart gevonden" : "Geheime kaart", c.story && h("p", { class: "hint story" }, c.story), h("p", {}, c.found));
@@ -283,7 +280,7 @@ function missionPanel(m: MissionView): HTMLElement {
   } else if (m.type === "intercept") {
     body.push(
       h("p", {}, h("strong", {}, m.contactName ?? ""), " geeft vanavond informatie door. Achterhaal de codenaam, spreek diegene ermee aan en scan de pas. Alleen de eerste krijgt de informatie."),
-      h("p", { class: "small" }, "Je vindt de codenaam door in de kluis in te breken op het account.",
+      h("p", { class: "small" }, m.breakInAt && `De codenaam ligt in het kluisje van ${m.contactName}. Je vindt het hier: ${m.breakInAt}.`,
         me!.guests.length > 2 && " Misschien kent een andere gast hem ook."),
       ...m.hints.map((t) => h("p", { class: "hint" }, t)),
       m.facts.length > 0 && factList(m.facts));
@@ -387,7 +384,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     v.pings.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten"),
       h("ul", { class: "log" }, ...v.pings.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text, p.from && h("span", { class: "small" }, ` (${p.from})`))))),
     ...missions(v),
-    h("section", { class: "panel identity", id: "account" },
+    h("section", { class: "panel identity", id: "identity" },
       h("h2", {}, "Jouw geheime identiteit"),
       h("p", { class: "codename" }, v.codename),
       factList(v.cover),

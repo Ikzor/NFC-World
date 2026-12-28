@@ -8,7 +8,7 @@ import { judgeTag } from "./wipe";
 
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
-const KIND = { game: "Gamekaart", pass: "Pas", vault: "Kluis", secret: "Geheime kaart", place: "Locatie" } as const;
+const KIND = { game: "Gamekaart", pass: "Pas", secret: "Geheime kaart", place: "Locatie" } as const;
 
 let view: AdminView | null = null;
 let error = "";
@@ -228,15 +228,17 @@ function placeForm(c: CardRow): HTMLElement {
 function placesPanel(v: AdminView): HTMLElement {
   const places = v.cards.filter((c) => c.kind === "place");
   const missing = PLACE_ACTIONS.filter((a) => !places.some((c) => c.action === a)).length;
+  // De kluisjes horen bij de set, dus die tellen niet als begin
+  const none = places.every((c) => c.action === "lockers");
   const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De zolder" });
   const action = actionSelect();
   return h("section", { class: "panel" }, h("h2", {}, "Locaties"),
-    h("p", {}, places.length === 0
+    h("p", {}, none
       ? "Leg kaartjes op plekken in huis waar spelers informatie en fiches halen, en sporen achterlaten."
       : `${places.filter((c) => c.enabled).length} van de ${places.length} locaties doen mee. Naam, soort en aan of uit kies je hieronder per locatie.`),
-    h("p", { class: "small" }, "Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen."),
+    h("p", { class: "small" }, "Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen."),
     missing > 0 && h("button", { type: "button", click: () => void act("addPlaces") },
-      places.length === 0 ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
+      none ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
     h("details", {}, h("summary", {}, "Eigen locatie toevoegen"),
       h("form", { submit: (e) => { e.preventDefault(); void act("addPlace", { name: name.value, action: action.value }); } },
         h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
