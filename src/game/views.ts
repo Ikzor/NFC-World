@@ -3,9 +3,13 @@ import type { PlaceAction, TextKey } from "./content";
 import type { GameEvent, RunStep, StepKind } from "./events";
 import type { CardKind, MissionType, PingKind, SecretContent } from "./engine";
 
+/** waiting: op een ander of op de klok. late: alleen bij opdrachten uit events, want die hebben een eindtijd. */
+export type MissionStatus = "new" | "busy" | "waiting" | "late" | "done" | "dropped";
+
 export interface MissionView {
   id: string;
   type: MissionType;
+  status: MissionStatus;
   from: string | null;
   /** Alleen bij contact leggen */
   codename?: string;
@@ -32,6 +36,7 @@ export interface MissionView {
 export interface TaskView {
   id: string;
   kind: "go" | "watch";
+  status: MissionStatus;
   text: string;
   place: string;
   from: string;
@@ -62,6 +67,8 @@ export interface MeView {
   tasks: TaskView[];
   /** Openstaande missies, nieuwste eerst */
   missions: MissionView[];
+  /** Weggegooid, nieuwste eerst */
+  dropped: MissionView[];
   finished: { type: MissionType; note: string | null }[];
   known: { name: string; codename: string }[];
   /** Berichten aan iedereen, nieuwste eerst */

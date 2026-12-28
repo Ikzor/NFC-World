@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  actAtPlace, writeInBook, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, leave, meView, openLocker, recover, releasePings, reportGone, scan,
+  actAtPlace, writeInBook, dropMission, resumeMission, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, leave, meView, openLocker, recover, releasePings, reportGone, scan,
   setPresent, toastWith, type Ctx, type Player, type WorldState,
+  type Mission,
 } from "../src/game/engine";
 
 const MIN = 60_000;
@@ -719,5 +720,46 @@ describe("gastenboek", () => {
     expect(() => join(w, code, "Nieuw", ctx)).toThrow(/gamekaart/);
     const lockers = lockersCode(w);
     expect(() => writeInBook(w, players[0]!, lockers, "Hoi", ctx)).toThrow(/geen gastenboek/);
+  });
+});
+
+describe("missies weggooien", () => {
+  test("weg blijft weg tot de volgende missieping, en toch doen haalt hem terug", () => {
+    const { w, ctx, players } = setup(5);
+    const p = players[0]!;
+    ping(w, ctx);
+    const m = meView(w, p, ctx).missions[0]!;
+    expect(m.status).toBe("new");
+    ctx.now += 11 * MIN;
+    expect(meView(w, p, ctx).missions[0]!.status).toBe("busy");
+    dropMission(w, p, m.id);
+    expect(meView(w, p, ctx)).toMatchObject({ missions: [], dropped: [{ id: m.id, status: "dropped" }] });
+    expect(() => dropMission(w, p, m.id)).toThrow(/al klaar/);
+    expect(() => resumeMission(w, players[1]!, m.id, ctx)).toThrow();
+    ping(w, ctx);
+    expect(meView(w, p, ctx).missions).toHaveLength(1);
+    resumeMission(w, p, m.id, ctx);
+    expect(meView(w, p, ctx)).toMatchObject({ dropped: [] });
+    expect(meView(w, p, ctx).missions).toHaveLength(2);
+  });
+
+  test("intussen toch gedaan telt meteen, en een vertrokken contact kan niet meer", () => {
+    const { w, ctx, players, game } = setup(5);
+    ping(w, ctx);
+    players.forEach((p) => meView(w, p, ctx));
+    const [m, n] = game.missions.filter((x) => x.contactId) as [Mission, Mission];
+    const hunter = players.find((p) => p.id === m.playerId)!;
+    const contact = players.find((p) => p.id === m.contactId)!;
+    dropMission(w, hunter, m.id);
+    answerPass(w, hunter, passOf(w, contact), contact.codename, ctx);
+    expect(m.done).toBe(false);
+    resumeMission(w, hunter, m.id, ctx);
+    expect(m).toMatchObject({ done: true, known: true });
+
+    const other = players.find((p) => p.id === n.playerId)!;
+    dropMission(w, other, n.id);
+    setPresent(w, players.find((p) => p.id === n.contactId)!, false, ctx);
+    expect(() => resumeMission(w, other, n.id, ctx)).toThrow(/kan nu niet meer/);
+    expect(meView(w, other, ctx).dropped).toHaveLength(1);
   });
 });

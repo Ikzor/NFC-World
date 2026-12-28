@@ -6,7 +6,7 @@ import {
 import {
   addExamples, advanceRuns, arrive, deleteEvent, eventsView, isRunning, nextRunTime, saveEvent, startEvent, stopRun, tasksOf, type GameEvent, type Run,
 } from "./events";
-import type { AdminView, CardView, MeView, MissionView } from "./views";
+import type { AdminView, CardView, MeView, MissionStatus, MissionView } from "./views";
 
 export type CardKind = "game" | "pass" | "secret" | "place" | "door";
 export type SecretContent = "hint" | "picklock" | "none";
@@ -20,6 +20,8 @@ const MAX_DEVICES = 3;
 const MAX_PINGS = 50;
 const MAX_CARDS = 200;
 const MAX_BOOK = 500;
+/** Zo lang heet een missie nieuw */
+const NEW_FOR = 10 * MINUTE;
 /** Genoeg om met een klein groepje te beginnen; de rest komt erbij als er meer gasten zijn */
 const FIRST_PASSES = 4;
 const TESTERS = ["Test Anna", "Test Bram", "Test Chris", "Test Dewi"];
@@ -113,6 +115,8 @@ export interface Mission {
   bonusHints: number;
   reportedGone: boolean;
   done: boolean;
+  /** Weggegooid door de speler; terug te halen in het menu */
+  dropped?: boolean;
   /** Je had dit al gedaan voordat de missie kwam */
   known?: boolean;
   /** Een ander was eerder bij je contact */
@@ -375,7 +379,7 @@ export function setPresent(w: WorldState, player: Player, present: boolean, ctx:
   player.present = present;
   if (present) return;
   // De jagers op deze speler krijgen samen een nieuw contact
-  for (const m of game.missions.filter((m) => !m.done && !m.claimed && m.targetId === player.id)) {
+  for (const m of game.missions.filter((m) => isOpen(m) && !m.claimed && m.targetId === player.id)) {
     game.missions.splice(game.missions.indexOf(m), 1);
     addLog(byId(game, m.playerId), "Je doelwit is vertrokken. Die missie vervalt.", ctx);
   }
@@ -487,8 +491,9 @@ export function nextPing(w: WorldState, now: number): number | null {
 
 // ---------- missies ----------
 
+const isOpen = (m: Mission) => !m.done && !m.dropped;
 const openMissionsOn = (game: Game, contactId: string) =>
-  game.missions.filter((m) => !m.done && m.contactId === contactId);
+  game.missions.filter((m) => isOpen(m) && m.contactId === contactId);
 
 /** Een codenaam blijft gelijk, dus op dezelfde persoon jagen is één keer leuk */
 const huntedBefore = (game: Game, hunterId: string, contactId: string) =>
@@ -505,7 +510,7 @@ const huntType = (w: WorldState, ctx: Ctx) => (canBreakIn(w) && ctx.rand() < 0.5
 function bestContact(game: Game, options: Player[], ctx: Ctx): Player {
   const weight = (p: Player) => {
     const delivered = game.deliveries[key(game.wave, p.id)] ? 10_000 : 0;
-    const busy = game.missions.filter((m) => m.wave === game.wave && m.contactId === p.id).length * 100;
+    const busy = game.missions.filter((m) => m.wave === game.wave && m.contactId === p.id && !m.dropped).length * 100;
     const before = new Set(game.missions.filter((m) => m.contactId === p.id).map((m) => m.wave)).size;
     return delivered + busy + before;
   };
@@ -593,7 +598,7 @@ function setContact(game: Game, m: Mission, contact: Player, ctx: Ctx) {
 }
 
 const openMissions = (game: Game, playerId: string) =>
-  game.missions.filter((m) => m.playerId === playerId && !m.done);
+  game.missions.filter((m) => m.playerId === playerId && isOpen(m));
 
 function openMission(game: Game, player: Player, id: string): Mission {
   const m = openMissions(game, player.id).find((x) => x.id === id);
@@ -606,7 +611,7 @@ export function ensureMission(w: WorldState, game: Game, player: Player, ctx: Ct
   if (game.wave === 0 || !player.present || game.missions.some((m) => m.wave === game.wave && m.playerId === player.id)) return;
 
   const here = eligibleContacts(w, game, [player.id]).filter((p) => !huntedBefore(game, player.id, p.id));
-  const active = game.missions.filter((m) => m.wave === game.wave && m.contactId);
+  const active = game.missions.filter((m) => m.wave === game.wave && m.contactId && !m.dropped);
   const isFree = (p: Player) => !active.some((m) => m.contactId === p.id);
 
   // 1. Een contact waar nog maar één kant van de puzzel op zit
@@ -682,6 +687,34 @@ export function reportGone(w: WorldState, player: Player, id: string, ctx: Ctx):
   moveMission(w, game, m, null, ctx);
   return "Je missie is aangepast.";
 }
+
+/** Weg ermee, zonder straf. Een nieuwe komt gewoon bij de volgende missieping. */
+export function dropMission(w: WorldState, player: Player, id: string): string {
+  openMission(needGame(w), player, id).dropped = true;
+  return "Weggegooid. Je vindt de missie terug in het menu.";
+}
+
+/** Toch doen. Kan alleen als de mensen en plekken uit de missie er nog zijn. */
+export function resumeMission(w: WorldState, player: Player, id: string, ctx: Ctx): string {
+  const game = needGame(w);
+  const m = game.missions.find((x) => x.id === id && x.playerId === player.id && x.dropped && !x.done);
+  if (!m) throw new GameError("Deze missie ligt niet meer in de prullenbak.");
+  if (!player.present) throw new GameError("Je bent afgemeld. Doe eerst weer mee.");
+  const open = new Set(traceable(w).map((c) => c.code));
+  const possible = alreadyDone(game, player, m)
+    || (m.contactId ? eligibleContacts(w, game, [player.id]).some((p) => p.id === m.contactId) && (m.type !== "intercept" || canBreakIn(w))
+      : m.secretCode ? w.cards.some((c) => c.code === m.secretCode)
+        : (!m.targetId || byId(game, m.targetId).present) && (m.places ?? []).every((c) => open.has(c)));
+  if (!possible) throw new GameError("Deze missie kan nu niet meer. Er is iemand vertrokken of een plek gesloten.");
+  delete m.dropped;
+  if (!alreadyDone(game, player, m)) return "De missie staat weer bij je open.";
+  m.known = true;
+  return `${textOf(w, "known")} ${finishMission(w, game, player, m, ctx)}`;
+}
+
+/** Een missie heeft geen eindtijd, dus de status volgt uit wat er al gebeurd is */
+const statusOf = (m: Mission, ctx: Ctx): MissionStatus =>
+  m.dropped ? "dropped" : m.claimed || (m.blockedUntil ?? 0) > ctx.now ? "waiting" : ctx.now - m.assignedAt < NEW_FOR ? "new" : "busy";
 
 const hintLevel = (game: Game, m: Mission, ctx: Ctx) =>
   m.bonusHints + (ctx.now >= m.assignedAt + game.hintMinutes * MINUTE ? 1 : 0);
@@ -1123,7 +1156,7 @@ export function claimWord(w: WorldState, player: Player, id: string): string {
 }
 
 const wordsToConfirm = (game: Game, player: Player) =>
-  game.missions.filter((m) => m.type === "word" && m.claimed && !m.done && m.targetId === player.id);
+  game.missions.filter((m) => m.type === "word" && m.claimed && isOpen(m) && m.targetId === player.id);
 
 export function confirmWord(w: WorldState, player: Player, id: string, yes: boolean, ctx: Ctx): string {
   const game = needGame(w);
@@ -1157,7 +1190,7 @@ export function answerShadow(w: WorldState, player: Player, id: string, code: st
 
 function missionView(w: WorldState, game: Game, m: Mission, ctx: Ctx): MissionView {
   const view: MissionView = {
-    id: m.id, type: m.type, from: m.from ?? null, facts: [], hints: [],
+    id: m.id, type: m.type, status: statusOf(m, ctx), from: m.from ?? null, facts: [], hints: [],
     canReportGone: false, nextHintAt: null,
   };
   if (m.type !== "contact" && m.type !== "intercept") view.canReportGone = !m.reportedGone;
@@ -1231,7 +1264,8 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     confirm: wordsToConfirm(game, player).map((m) => ({ id: m.id, name: byId(game, m.playerId).name, word: m.word! })),
     chips: hasTraces(w) ? player.chips : null,
     tasks: tasksOf(w, game, player, ctx),
-    missions: mine.filter((m) => !m.done).map((m) => missionView(w, game, m, ctx)),
+    missions: mine.filter(isOpen).map((m) => missionView(w, game, m, ctx)),
+    dropped: mine.filter((m) => !m.done && m.dropped).map((m) => missionView(w, game, m, ctx)),
     finished: mine.filter((m) => m.done).map((m) => ({
       type: m.type,
       note: m.known ? textOf(w, "known") : m.beatenBy ? `Een lege envelop. ${withName(textOf(w, "envelope"), m.beatenBy)}` : null,
@@ -1269,14 +1303,14 @@ function addCard(w: WorldState, kind: CardKind, ctx: Ctx) {
 }
 
 const inOpenMission = (w: WorldState, code: string) => !!w.game
-  && (w.game.missions.some((m) => !m.done && (m.secretCode === code || m.places?.includes(code)))
+  && (w.game.missions.some((m) => isOpen(m) && (m.secretCode === code || m.places?.includes(code)))
     || w.game.runs.some((r) => isRunning(r) && r.steps.some((s) => s.place === code))
     || lastLockersNeeded(w, w.game, code));
 
 /** Een codenaam achterhalen kan alleen zolang er ergens kluisjes zijn */
 const lastLockersNeeded = (w: WorldState, game: Game, code: string) => {
   const open = openLockers(w);
-  return open.length === 1 && open[0]!.code === code && game.missions.some((m) => !m.done && m.type === "intercept");
+  return open.length === 1 && open[0]!.code === code && game.missions.some((m) => isOpen(m) && m.type === "intercept");
 };
 
 function checkPlace(rawName: string, action: string): { name: string; action: PlaceAction } {

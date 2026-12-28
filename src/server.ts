@@ -1,10 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, dropMission, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, resumeMission, scan,
   setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState, writeInBook,
 } from "./game/engine";
-import { reportSeen } from "./game/events";
+import { dropTask, reportSeen } from "./game/events";
 import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
 
@@ -304,6 +304,9 @@ export class World extends DurableObject<Env> {
         const message = leave(w, player, str(b, "code"), ctx);
         return reply(player, scan(w, player, str(b, "code"), ctx), message);
       }
+      case "drop": return reply(player, null, dropMission(w, player, str(b, "id")));
+      case "resume": return reply(player, null, resumeMission(w, player, str(b, "id"), ctx));
+      case "dropTask": return reply(player, null, dropTask(w, player, str(b, "id"), ctx));
       case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");

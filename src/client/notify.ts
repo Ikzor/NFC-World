@@ -38,7 +38,7 @@ export function iphoneNote(player: { name: string; reachable: boolean } | null):
   return h("div", { class: "small checks" }, h("p", {}, "Scannen opent Safari. Dat hoort zo."),
     h("ul", {},
       check(!!player, `Je bent aangemeld als ${player?.name}.`, `Je bent hier nog niet aangemeld. Speelde je al ${isInstalled() ? "in Safari" : "vanaf je beginscherm"}? Vul dan hieronder je herstelcode in.`),
-      player && check(player.reachable, "Meldingen staan aan.", "Meldingen staan uit. Dat mag, je kunt gewoon meespelen.")));
+      player && check(player.reachable, "Meldingen staan aan.", "Meldingen staan uit. Dat mag. Aanzetten kan via het menu.")));
 }
 
 export function notifyPanel(recovery: string, reachable: boolean, enable: () => void): HTMLElement | false {

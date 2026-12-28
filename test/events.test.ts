@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { admin, emptyWorld, join, meView, nextPing, releasePings, scan, setPresent, takePushes, subscribePush, upgrade, type Ctx, type Player, type WorldState } from "../src/game/engine";
-import { reportSeen, type EventStep } from "../src/game/events";
+import { dropTask, reportSeen, type EventStep } from "../src/game/events";
 
 const MIN = 60_000;
 /** Een set met genoeg passen voor n spelers */
@@ -129,6 +129,23 @@ describe("events", () => {
     setPresent(d.w, r.who(2), false, d.ctx);
     later(d, 1);
     expect(r.run.steps[1]!.state).toBe("failed");
+  });
+  test("weggooien: een ander neemt de opdracht over, en zonder ander stopt hij", () => {
+    const s = setup(3);
+    const r = start(s, [step(1, "watch", { minutes: 5 }), step(2, "go", { minutes: 5 })]);
+    const watch = r.run.steps[0]!;
+    const first = r.who(1);
+    const doer = r.who(2);
+    const spare = s.players.find((p) => p !== first && p !== doer)!;
+    later(s, 3.5);
+    expect(tasks(s.w, first, s.ctx)[0]!.status).toBe("late");
+    expect(() => dropTask(s.w, spare, watch.id, s.ctx)).toThrow(/al klaar/);
+    dropTask(s.w, first, watch.id, s.ctx);
+    expect(tasks(s.w, first, s.ctx)).toEqual([]);
+    expect(tasks(s.w, spare, s.ctx)).toMatchObject([{ id: watch.id, status: "new", until: s.ctx.now + 5 * MIN }]);
+    dropTask(s.w, spare, watch.id, s.ctx);
+    expect(watch.state).toBe("failed");
+    expect(tasks(s.w, doer, s.ctx)).toHaveLength(1);
   });
   test("voorbeelden werken met elk aantal spelers en komen altijd tot een eind", () => {
     for (let n = 2; n <= 12; n++) for (let seed = 1; seed < 8; seed++) {

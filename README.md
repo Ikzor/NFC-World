@@ -75,7 +75,11 @@ Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het for
 
 Er zijn geen rondes, geen punten en geen einde. Zodra je een spel begint, is alles te ontdekken. Iedereen houdt de hele avond dezelfde codenaam.
 
-Een missie blijft staan tot hij klaar is. Een gelukte missie geeft een fiche en een nieuwe aanwijzing. Wat iemand al vond voordat de missie kwam, telt meteen mee. Wie later komt, krijgt direct een missie als er al een missieping was.
+De balk van een missie laat met kleur en een woord zien hoe die ervoor staat: geel is nieuw (de eerste 10 minuten), blauw is bezig, paars is even wachten op een ander of op de klok, rood is bijna te laat (alleen bij events, de laatste 2 minuten), groen is klaar en grijs is weggegooid. Tik op de balk om de missie in te klappen.
+
+Met **Gooi weg** verdwijnt een missie zonder straf. In het **Menu** staan weggegooide en afgeronde missies, en met **Toch doen** haal je er een terug. Een weggegooide opdracht uit een event gaat naar een andere speler en komt niet terug.
+
+Een missie blijft staan tot hij klaar is of tot je hem weggooit. Een gelukte missie geeft een fiche en een nieuwe aanwijzing. Wat iemand al vond voordat de missie kwam, telt meteen mee. Wie later komt, krijgt direct een missie als er al een missieping was.
 
 Wil je napraten, tik dan in `/beheer` op **Open de dossiers om na te praten**. Geplande pings vervallen dan. Scannen kan gewoon nog.
 

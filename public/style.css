@@ -10,6 +10,9 @@ body {
 }
 header { display: flex; justify-content: space-between; max-width: 34rem; margin: auto; padding: 1rem 1.25rem 0; color: var(--muted); }
 header b { color: var(--brass); }
+header { align-items: center; gap: 1rem; }
+header #status { margin-right: auto; }
+header button { min-height: 44px; padding: .4rem .9rem; }
 main { max-width: 34rem; margin: auto; padding: 1rem 1rem 2rem; display: grid; gap: 1rem; }
 footer { text-align: center; padding: 0 1rem 2rem; font-size: .85rem; color: var(--muted); }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
@@ -27,6 +30,17 @@ summary { cursor: pointer; min-height: 1.6rem; }
 .mission, .scan { background: var(--paper); color: var(--ink); }
 .mission .small, .scan .small { color: #55605a; }
 .mission .hint, .scan .hint { border-color: #9a6c0c; }
+/* De balk van een missie: kleur en woord zeggen hetzelfde */
+.bar { display: flex; align-items: center; gap: .6rem; margin: -1.1rem -1.1rem 0; padding: .7rem 1.1rem; border-radius: 10px 10px 0 0; background: var(--bar); color: var(--ink); min-height: 48px; }
+.bar h2 { flex: 1; font-size: 1.2rem; }
+.bar .status { font-size: .9rem; font-weight: 700; white-space: nowrap; }
+summary.bar { list-style: none; }
+summary.bar::-webkit-details-marker { display: none; }
+summary.bar::after { content: "▸"; }
+details[open] > summary.bar::after { content: "▾"; }
+.mission:not([open]) > summary.bar, .mission > .bar:only-child { margin-bottom: -1.1rem; border-radius: 10px; }
+.new { --bar: #f0c75e; } .busy { --bar: #93c5e8; } .waiting { --bar: #cbb8ea; }
+.late { --bar: #f59a84; } .done { --bar: #95d3a2; } .dropped { --bar: #c9c5b8; }
 .codename { font: 700 clamp(1.8rem, 9vw, 2.5rem)/1.1 "Courier New", monospace; }
 .identity .codename { color: var(--brass); }
 .stamp { justify-self: start; border: 3px solid #1f6b48; color: #1f6b48; padding: .2rem .6rem; font-weight: 700; border-radius: 4px; transform: rotate(-2deg); }
