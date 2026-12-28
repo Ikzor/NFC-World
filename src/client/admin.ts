@@ -8,13 +8,13 @@ import { judgeTag } from "./wipe";
 
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
-const KIND = { pass: "Pas", secret: "Geheime kaart", place: "Locatie" } as const;
+const KIND = { game: "Gamekaart", pass: "Pas", secret: "Geheime kaart", place: "Locatie", door: "Uitlogkaart" } as const;
 
 let view: AdminView | null = null;
 let error = "";
 let tab: "cards" | "game" | "events" | "story" = "cards";
 const token = () => localStorage.getItem(TOKEN);
-const cardName = (c: CardRow) => c.kind === "place" ? c.name! : `${KIND[c.kind]} ${c.number}`;
+const cardName = (c: CardRow) => c.kind === "place" ? c.name! : ((c.kind === "game" || c.kind === "door") && c.number === 1 ? KIND[c.kind] : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
 
 async function act(action: string, body: object = {}): Promise<boolean> {
@@ -228,15 +228,15 @@ function placeForm(c: CardRow): HTMLElement {
 function placesPanel(v: AdminView): HTMLElement {
   const places = v.cards.filter((c) => c.kind === "place");
   const missing = PLACE_ACTIONS.filter((a) => !places.some((c) => c.action === a)).length;
-  // Deze twee horen bij de set, dus die tellen niet als begin
-  const none = places.every((c) => c.action === "lockers" || c.action === "guestbook");
+  // De kluisjes horen bij de set, dus die tellen niet als begin
+  const none = places.every((c) => c.action === "lockers");
   const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De zolder" });
   const action = actionSelect();
   return h("section", { class: "panel" }, h("h2", {}, "Locaties"),
     h("p", {}, none
       ? "Leg kaartjes op plekken in huis waar spelers informatie en fiches halen, en sporen achterlaten."
       : `${places.filter((c) => c.enabled).length} van de ${places.length} locaties doen mee. Naam, soort en aan of uit kies je hieronder per locatie.`),
-    h("p", { class: "small" }, "Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen het gastenboek en de kluisjes mee, dan speel je zonder fiches en sporen."),
+    h("p", { class: "small" }, "Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen."),
     missing > 0 && h("button", { type: "button", click: () => void act("addPlaces") },
       none ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
     h("details", {}, h("summary", {}, "Eigen locatie toevoegen"),
@@ -254,7 +254,7 @@ function cardRow(c: CardRow): HTMLElement {
     h("option", { value: "none", selected: c.content === "none" }, "Alleen de tekst"));
   const story = h("textarea", { rows: "3", maxlength: "500", placeholder: "Bijv. de helft van een brief" });
   story.value = c.story ?? "";
-  return h("li", { class: `card-row ${c.kind} ${c.action ?? ""}` },
+  return h("li", { class: `card-row ${c.kind}` },
     h("div", { class: "row" },
       h("strong", {}, cardName(c)),
       h("span", { class: "small" }, [c.owner ? `van ${c.owner}` : "", c.written ? "geschreven" : "nog leeg"].filter(Boolean).join(", ")),
@@ -299,8 +299,8 @@ function passesPanel(v: AdminView): HTMLElement {
 
 function cardsTab(v: AdminView): (HTMLElement | false)[] {
   const empty = v.cards.filter((c) => !c.written);
-  const has = (action: CardRow["action"]) => v.cards.some((c) => c.action === action);
-  const incomplete = !has("guestbook") || !has("lockers") || !v.cards.some((c) => c.kind === "pass");
+  const has = (kind: CardRow["kind"]) => v.cards.some((c) => c.kind === kind);
+  const incomplete = !has("game") || !has("door") || !has("pass") || !v.cards.some((c) => c.action === "lockers");
   return [
     !nfcSupported() && h("p", { class: "message bad" },
       "Deze browser kan geen kaartjes schrijven. Open deze pagina in Chrome op een Android-telefoon, via https. Je kunt ook elke link kopiëren en schrijven met NFC Tools."),
@@ -310,8 +310,8 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
         empty.length > 0 && h("button", { type: "button", click: () => writeCards(empty) }, "Schrijf lege kaartjes"),
         h("button", { type: "button", class: "quiet", click: checkCards }, "Controleer een kaartje")),
       incomplete && h("p", {}, v.cards.length === 0
-        ? "Je begint met het gastenboek, de kluisjes, twee geheime kaarten en vier passen. Komen er meer gasten, dan maak je passen bij."
-        : "Er ontbreekt nog een vast kaartje, zoals het gastenboek of de kluisjes."),
+        ? "Je begint met een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier passen. Komen er meer gasten, dan maak je passen bij."
+        : "Er ontbreekt nog een vast kaartje, zoals de uitlogkaart."),
       incomplete && h("button", { type: "button", click: () => void act("createSet") }, v.cards.length ? "Vul de set aan" : "Maak de set"),
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
     v.cards.length > 0 && passesPanel(v),
@@ -401,7 +401,7 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
         : confirmButton("Open de dossiers om na te praten", "Geplande pings vervallen. Zeker?", () => void act("setTalk", { talk: true }))),
     g && pingsPanel(g),
     g && h("section", { class: "panel" }, h("h2", {}, `${g.players.length} spelers`),
-      g.players.length === 0 && h("p", {}, "Laat iedereen het gastenboek scannen."),
+      g.players.length === 0 && h("p", {}, "Laat iedereen de gamekaart scannen."),
       h("ul", { class: "players" }, ...g.players.map((p) => h("li", {},
         h("details", {},
           h("summary", {}, h("strong", {}, p.name),

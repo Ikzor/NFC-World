@@ -70,7 +70,7 @@ describe("berichten", () => {
     const w = emptyWorld();
     admin.createSet(w, ctx);
     admin.newGame(w, 10, ctx);
-    const door = w.cards.find((c) => c.action === "guestbook")!.code;
+    const door = w.cards.find((c) => c.kind === "game")!.code;
     const players = ["A", "B", "C"].map((name) => join(w, door, name, ctx));
     players.forEach((p, i) => subscribePush(w, p, { ...RFC.sub, endpoint: `https://push/${i}` }));
     return { w, ctx, players };

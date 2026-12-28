@@ -18,7 +18,7 @@ function setup(n = 2, seed = 1) {
   createSet(w, Math.max(2, n), ctx);
   admin.addPlaces(w, ctx);
   admin.newGame(w, 10, ctx);
-  const door = w.cards.find((c) => c.action === "guestbook")!.code;
+  const door = w.cards.find((c) => c.kind === "game")!.code;
   const players = Array.from({ length: n }, (_, i) => join(w, door, `Speler ${i + 1}`, ctx));
   return { w, ctx, players };
 }

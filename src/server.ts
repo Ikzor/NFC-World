@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, isGuestbook, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
   setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
 import { reportSeen } from "./game/events";
@@ -254,12 +254,12 @@ export class World extends DurableObject<Env> {
     const player = token ? w.game?.players.find((p) => p.token === token) ?? null : null;
     if (action === "me") return reply(player);
     if (!player) {
-      if (action !== "scan") throw new HttpError(401, "Schrijf je eerst in met het gastenboek.");
-      // Alleen het gastenboek mag je zien zonder mee te doen
+      if (action !== "scan") throw new HttpError(401, "Meld je eerst aan met de gamekaart.");
+      // Alleen de gamekaart mag je zien zonder mee te doen
       const card = w.cards.find((c) => c.code === str(b, "code"));
       if (!card) throw new GameError("Dit kaartje hoort niet bij het spel.");
       if (!w.game) throw new GameError("Er loopt nog geen spel. Vraag de gastheer of gastvrouw om er een te starten.");
-      return reply(null, isGuestbook(card) ? { kind: "join" } : null);
+      return reply(null, card.kind === "game" ? { kind: "game" } : null);
     }
 
     switch (action) {
@@ -297,11 +297,11 @@ export class World extends DurableObject<Env> {
       case "shadow": return reply(player, null, answerShadow(w, player, str(b, "id"), str(b, "code"), ctx));
       case "seen": return reply(player, null, reportSeen(w, player, str(b, "id"), b.who === null ? null : str(b, "who"), ctx));
       case "leave": {
-        const message = leave(w, player, str(b, "farewell"), ctx);
-        return reply(player, null, message);
+        const message = leave(w, player, str(b, "code"), ctx);
+        return reply(player, scan(w, player, str(b, "code"), ctx), message);
       }
       case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
-      case "present": setPresent(w, player, true, ctx); return reply(player);
+      case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");
     }
   }

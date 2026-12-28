@@ -40,7 +40,7 @@ export const CODENAME_LAST = [
 ];
 
 /** Wat je op een locatie kunt doen. Naam en plek kiest de beheerder zelf. */
-export type PlaceAction = "bar" | "roulette" | "mailbox" | "lab" | "meeting" | "stock" | "coats" | "balcony" | "lockers" | "guestbook";
+export type PlaceAction = "bar" | "roulette" | "mailbox" | "lab" | "meeting" | "stock" | "coats" | "balcony" | "lockers";
 
 export const PLACES: Record<PlaceAction, {
   name: string;
@@ -88,10 +88,6 @@ export const PLACES: Record<PlaceAction, {
   lockers: {
     name: "De kluisjes", label: "Inbreken in een kluisje", button: null, cost: 0, wait: 0,
     text: "Elke gast heeft hier een kluisje met de eigen codenaam erin. Dat van een ander gaat open als je iets over diegene weet.",
-  },
-  guestbook: {
-    name: "Het gastenboek", label: "Aankomst en vertrek", button: null, cost: 0, wait: 0,
-    text: "Hier staat wie er is en wie al weg is. Een goede agent leest altijd even mee.",
   },
 };
 export const PLACE_ACTIONS = Object.keys(PLACES) as PlaceAction[];

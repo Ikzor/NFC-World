@@ -37,7 +37,7 @@ function setup(n = 5, seed = 1, places = false) {
   for (const c of w.cards.filter((c) => c.kind === "secret")) admin.setSecret(w, c.code, `plek ${c.number}`, c.content, "");
   if (places) admin.addPlaces(w, ctx);
   admin.newGame(w, 10, ctx);
-  const gameCard = w.cards.find((c) => c.action === "guestbook")!.code;
+  const gameCard = w.cards.find((c) => c.kind === "game")!.code;
   const players = Array.from({ length: n }, (_, i) => addPlayer(w, gameCard, `Speler ${i + 1}`, ctx));
   return { w, ctx, players, gameCard, game: w.game! };
 }
@@ -66,48 +66,33 @@ test("de set vraagt geen aantal spelers; aanvullen laat alles staan en passen ko
   const ctx = seeded(1);
   const w = emptyWorld();
   admin.createSet(w, ctx);
-  expect(w.cards.map((c) => c.kind).sort()).toEqual(["pass", "pass", "pass", "pass", "place", "place", "secret", "secret"]);
+  expect(w.cards.map((c) => c.kind).sort()).toEqual(["door", "game", "pass", "pass", "pass", "pass", "place", "secret", "secret"]);
   const codes = w.cards.map((c) => c.code);
   admin.createSet(w, ctx);
   expect(w.cards.map((c) => c.code)).toEqual(codes);
   admin.addCards(w, "pass", 40, ctx);
   expect(w.cards.filter((c) => c.kind === "pass").at(-1)!.number).toBe(44);
-  admin.deleteCard(w, w.cards.find((c) => c.action === "lockers")!.code);
+  // Een set van voor de uitlogkaart krijgt alleen die erbij
+  admin.deleteCard(w, w.cards.find((c) => c.kind === "door")!.code);
   admin.createSet(w, ctx);
-  expect(w.cards).toHaveLength(48);
+  expect(w.cards).toHaveLength(49);
   expect(() => admin.addCards(w, "pass", 0, ctx)).toThrow();
 });
 
-test("gastenboek: lezen verandert niets, uitschrijven maakt de pas vrij, en terugkomen kan", () => {
-  const { w, ctx, hunter, contact, game, gameCard } = duel();
+test("uitlogkaart: afmelden na bevestiging, de pas komt vrij, en terugkomen kan", () => {
+  const { w, ctx, hunter, contact, game } = duel();
+  const door = w.cards.find((c) => c.kind === "door")!.code;
   const pass = passOf(w, contact);
-  const read = (p: Player) => {
-    const view = scan(w, p, gameCard, ctx);
-    if (view.kind !== "place") throw new Error();
-    return view.book!;
-  };
-  expect(read(contact)).toMatchObject({ here: game.players.map((p) => p.name), gone: [] });
+  expect(scan(w, contact, door, ctx)).toEqual({ kind: "door", present: true });
   expect(contact.present).toBe(true);
-  expect(JSON.stringify(scan(w, hunter, gameCard, ctx))).not.toContain(contact.codename);
-  expect(leave(w, contact, "  Tot  nooit. ", ctx)).toMatch(/pas terug/);
-  expect(() => leave(w, contact, "", ctx)).toThrow(/al uitgeschreven/);
-  expect(read(hunter).gone).toEqual([{ name: contact.name, at: ctx.now, farewell: "Tot nooit." }]);
+  expect(() => leave(w, contact, pass, ctx)).toThrow(/uitlogkaart/);
+  expect(leave(w, contact, door, ctx)).toMatch(/pas terug/);
+  expect(() => leave(w, contact, door, ctx)).toThrow(/al afgemeld/);
   expect(game.missions.some((m) => !m.done && m.playerId === hunter.id && m.contactId === contact.id)).toBe(false);
   expect(scan(w, hunter, pass, ctx)).toMatchObject({ kind: "unclaimed" });
   setPresent(w, contact, true, ctx);
   claimCard(w, contact, pass);
-  expect(read(hunter).gone).toEqual([]);
   expect(meView(w, contact, ctx)).toMatchObject({ present: true, hasPass: true });
-});
-
-test("het laatste gastenboek kan niet weg, en laat geen spoor achter", () => {
-  const { w, ctx, players, gameCard, game } = setup(3, 1, true);
-  scan(w, players[0]!, gameCard, ctx);
-  expect(game.visits).toEqual([]);
-  expect(() => admin.setPlace(w, gameCard, "Boek", "guestbook", false, "")).toThrow(/gastenboek/);
-  expect(() => admin.setPlace(w, gameCard, "Boek", "bar", true, "")).toThrow(/gastenboek/);
-  expect(() => admin.deleteCard(w, gameCard)).toThrow(/gastenboek/);
-  admin.setPlace(w, gameCard, "Het logboek", "guestbook", true, "");
 });
 
 test("5 spelers: 2 keer contact, 2 keer onderscheppen, 1 keer zoeken", () => {
@@ -132,7 +117,7 @@ test.each([2, 3, 4, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke op
         if (r < 0.1) setPresent(w, p, !p.present, ctx);
         else if (r < 0.15 && players.length < n + 3) players.push(addPlayer(w, gameCard, `Laat ${players.length}`, ctx));
         else if (r < 0.2) { try { reportGone(w, p, missionOf(game, p.id)?.id ?? "", ctx); } catch { /* mag niet altijd */ } }
-        else if (r < 0.5 && seed % 2 === 1) scan(w, p, w.cards.filter((c) => c.kind === "place" && c.action !== "guestbook")[Math.floor(ctx.rand() * 8)]!.code, ctx);
+        else if (r < 0.5 && seed % 2 === 1) scan(w, p, w.cards.filter((c) => c.kind === "place")[Math.floor(ctx.rand() * 8)]!.code, ctx);
         else meView(w, p, ctx);
         ctx.now += 10_000;
         const withPass = new Set(w.cards.filter((c) => c.kind === "pass").map((c) => game.owners[c.code]));
@@ -155,7 +140,7 @@ test.each([2, 3, 4, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke op
 });
 
 describe("kleine groepen", () => {
-  test.each([2, 3, 4])("%i spelers: elke missie is haalbaar, en de eerste komt altijd", (n) => {
+  test.each([[2, 6], [3, 7], [4, 8]])("%i spelers: elke missie is haalbaar, en de eerste komt altijd", (n, cards) => {
     const problems: string[] = [];
     const seen = new Set<string>();
     for (let seed = 0; seed < 200; seed++) {
@@ -165,7 +150,7 @@ describe("kleine groepen", () => {
       for (const round of [1, 2, 3]) {
         ping(w, ctx);
         for (const p of players) {
-          if (places) scan(w, p, w.cards.find((c) => c.kind === "place" && c.action !== "guestbook")!.code, ctx);
+          if (places) scan(w, p, w.cards.find((c) => c.kind === "place")!.code, ctx);
           meView(w, p, ctx);
           const m = missionOf(game, p.id);
           if (!m) { if (round === 1) problems.push(`avond ${seed}, ping ${round}: geen missie`); continue; }
@@ -198,7 +183,7 @@ describe("kleine groepen", () => {
     const { w, ctx, players, game } = setup(2, 1, true);
     const [a, b] = players as [Player, Player];
     ping(w, ctx);
-    const [x, y, z] = w.cards.filter((c) => c.kind === "place" && c.action !== "guestbook").map((c) => c.code) as [string, string, string];
+    const [x, y, z] = w.cards.filter((c) => c.kind === "place").map((c) => c.code) as [string, string, string];
     game.missions.push({ id: "m", wave: 1, playerId: a.id, type: "regular", contactId: null, candidates: [], secretCode: null,
       assignedAt: ctx.now, bonusHints: 0, reportedGone: false, done: false, places: [x, y, z] });
     const go = (p: Player, code: string) => { ctx.now += 1000; scan(w, p, code, ctx); };
@@ -309,7 +294,7 @@ test("zonder kluisjes komt er geen missie die ze nodig heeft", () => {
   }
 });
 
-test("gamekaart en kluiskaarten uit 0.11 worden locaties, met dezelfde code en bezoekers", () => {
+test("kluiskaarten uit 0.11 worden locaties, met dezelfde code en bezoekers", () => {
   const { w, ctx, players } = setup(5, 1, true);
   const card = w.cards.find((c) => c.action === "lockers")!;
   scan(w, players[1]!, card.code, ctx);
@@ -318,12 +303,7 @@ test("gamekaart en kluiskaarten uit 0.11 worden locaties, met dezelfde code en b
   for (const k of ["name", "action", "enabled"]) delete c[k];
   Object.assign(c, { code: card.code, kind: "vault", number: 1 });
   old.cards.push({ ...c, code: "tweede", number: 2 });
-  const book = old.cards.find((x: { action?: string }) => x.action === "guestbook");
-  for (const k of ["name", "action", "enabled"]) delete book[k];
-  Object.assign(book, { kind: "game", number: 1 });
   const next = upgrade(old, ctx);
-  expect(next.cards.find((x) => x.code === book.code)).toMatchObject({ kind: "place", action: "guestbook", name: "Het gastenboek", enabled: true });
-  expect(join(next, book.code, "Laatkomer", ctx).name).toBe("Laatkomer");
   expect(next.cards.filter((x) => x.action === "lockers").map((x) => [x.code, x.name, x.enabled]))
     .toEqual([[card.code, "De kluisjes", true], ["tweede", "De kluisjes 2", true]]);
   const view = scan(next, next.game!.players[0]!, card.code, ctx);
@@ -417,10 +397,10 @@ describe("missies en hints per ping", () => {
   });
 });
 
-test("aanmelden: naam uniek, alleen via het gastenboek, herstelcode werkt", () => {
+test("aanmelden: naam uniek, alleen via gamekaart, herstelcode werkt", () => {
   const { w, ctx, players, gameCard } = setup();
   expect(() => join(w, gameCard, "speler 1", ctx)).toThrow(/bezet/);
-  expect(() => join(w, passOf(w, players[0]!), "Nieuw", ctx)).toThrow(/gastenboek/);
+  expect(() => join(w, passOf(w, players[0]!), "Nieuw", ctx)).toThrow(/gamekaart/);
   expect(recover(w, players[2]!.recovery.toLowerCase())).toBe(players[2]);
 });
 
@@ -436,7 +416,7 @@ test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van t
   admin.newGame(w, 10, ctx);
   admin.addTesters(w, 4, ctx);
   admin.addTesters(w, 4, ctx);
-  const me = addPlayer(w, w.cards.find((c) => c.action === "guestbook")!.code, "Ruben", ctx);
+  const me = addPlayer(w, w.cards.find((c) => c.kind === "game")!.code, "Ruben", ctx);
   ping(w, ctx);
   expect(w.game!.players.map((p) => meView(w, p, ctx).hasPass)).toEqual(Array(5).fill(true));
   const view = admin.view(w, ctx);
@@ -615,7 +595,7 @@ describe("locaties", () => {
         const s = setup(5, seed, places);
         for (const round of [1, 2, 3]) {
           ping(s.w, s.ctx);
-          if (places) scan(s.w, s.players[0]!, s.w.cards.find((c) => c.kind === "place" && c.action !== "guestbook")!.code, s.ctx);
+          if (places) scan(s.w, s.players[0]!, s.w.cards.find((c) => c.kind === "place")!.code, s.ctx);
           s.players.forEach((p) => meView(s.w, p, s.ctx));
         }
         s.game.missions.forEach((m) => seen.add(m.type));
@@ -629,7 +609,7 @@ describe("locaties", () => {
   test("beheer: aanvullen, hernoemen, uitzetten", () => {
     const s = start();
     admin.addPlaces(s.w, s.ctx);
-    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(10);
+    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(9);
     s.game.missions = [];
     admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false, "");
     expect(s.go(s.players[0]!, "stock")).toMatchObject({ name: "De zolder", active: false });

@@ -146,14 +146,14 @@ const factList = (facts: { label: string; value: string }[]) =>
 // ---------- niet aangemeld ----------
 
 function welcome(): HTMLElement[] {
-  const joinable = card?.kind === "join";
+  const joinable = card?.kind === "game";
   return [
     h("section", { class: "hero" },
       h("h1", {}, texts?.title ?? ""),
       h("p", {}, joinable
         ? texts?.intro ?? ""
-        : "Scan het gastenboek bij de deur om mee te spelen."),
-      joinable && form("Je naam", "Schrijf je in", { name: "naam", maxlength: "20" }, (name) => void call("join", { code: cardCode, name }, true))),
+        : "Scan de gamekaart bij de deur om mee te spelen."),
+      joinable && form("Je naam", "Meld je aan", { name: "naam", maxlength: "20" }, (name) => void call("join", { code: cardCode, name }, true))),
     h("details", { class: "panel", open: isInstalled() },
       h("summary", {}, "Ik deed al mee"),
       form("Herstelcode", "Ga verder", { name: "herstelcode", maxlength: "10", autocapitalize: "characters" },
@@ -163,7 +163,6 @@ function welcome(): HTMLElement[] {
 
 // ---------- gescand kaartje ----------
 
-const goHome = (farewell: string) => void call("leave", { farewell });
 const atPlace = (body: object) => void call("place", { code: cardCode, ...body });
 const chips = (n: number) => (n === 1 ? "1 fiche" : `${n} fiches`);
 
@@ -213,17 +212,6 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
   }
   if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
     h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
-  if (c.book) {
-    body.push(h("h3", {}, "Er zijn nu"), h("p", {}, c.book.here.join(", ") || "Niemand. Dat is verdacht."));
-    if (c.book.gone.length > 0) body.push(h("h3", {}, "Al vertrokken"), h("ul", { class: "log" }, ...c.book.gone.map((g) =>
-      h("li", {}, g.at !== null && h("time", {}, clock(g.at)), " ", h("strong", {}, g.name), g.farewell && `: “${g.farewell}”`))));
-    if (me?.present) {
-      const farewell = h("input", { maxlength: "140", autocomplete: "off", placeholder: "Mag ook leeg blijven" });
-      body.push(h("div", { class: "traces" }, h("h3", {}, "Ga je naar huis?"),
-        h("label", {}, "Laatste woorden voor het boek", farewell),
-        confirmButton("Schrijf me uit", "Zeker weten?", () => goHome(farewell.value), "")));
-    }
-  }
   if (c.action === "lockers") body.push(
     button("Bekijk mijn kluisje", () => { card = null; message = null; render(); document.querySelector("#identity")?.scrollIntoView(); }),
     h("h3", {}, "Of breek in bij"),
@@ -239,8 +227,14 @@ function cardPanel(c: CardView): HTMLElement | null {
   const wait = (t: number) => h("p", {}, `Je kunt het om ${clock(t)} weer proberen.`);
 
   switch (c.kind) {
-    case "join": return null;
+    case "game": return null;
     case "ownPass": return panel("Dit is jouw pas", h("p", {}, "Laat hem alleen scannen door wie je juiste codenaam noemt."));
+    case "door": return c.present
+      ? panel("Ga je naar huis?",
+        h("p", {}, "Meld je hier af. Je pas komt vrij en niemand krijgt nog een missie over jou."),
+        h("button", { type: "button", click: () => void call("leave", { code: cardCode }) }, "Ja, meld me af"),
+        h("p", { class: "small" }, "Alleen even naar buiten? Dan hoef je niets te doen."))
+      : panel("Tot de volgende keer", h("p", {}, "Je bent afgemeld. Blijf je toch nog even, tik dan hieronder op “Ik doe weer mee” en pak een vrije pas."));
     case "unclaimed": return panel(`Vrije pas, nummer ${c.number}`,
       c.alreadyHasOne
         ? h("p", {}, "Je hebt al een pas. Deze is voor iemand anders.")
@@ -328,7 +322,7 @@ function missionPanel(m: MissionView): HTMLElement {
 }
 
 function missions(v: MeView): HTMLElement[] {
-  if (!v.present) return [h("section", { class: "panel" }, h("h2", {}, "Je bent uitgeschreven"),
+  if (!v.present) return [h("section", { class: "panel" }, h("h2", {}, "Je bent afgemeld"),
     h("button", { type: "button", click: () => void call("present", { present: true }) }, "Ik doe weer mee"))];
   if (v.missions.length > 0) return v.missions.map(missionPanel);
   if (v.tasks.length > 0) return [];
@@ -386,6 +380,8 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     v.talk && talkPanel(),
     ...v.tasks.map(taskPanel),
     notifyPanel(v.recovery, () => void enableNotifications()),
+    v.present && !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
+      h("p", {}, "Scan bij de deur een vrije pas.")),
     ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, `Een vraag van ${texts?.sender}`),
       h("p", {}, `Heb je tegen ${c.name} het woord “${c.word}” gezegd?`),
       h("div", { class: "buttons" },
@@ -394,9 +390,6 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     v.pings.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten"),
       h("ul", { class: "log" }, ...v.pings.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text, p.from && h("span", { class: "small" }, ` (${p.from})`))))),
     ...missions(v),
-    // Geen haast: bij aankomst is inschrijven genoeg
-    v.present && !v.hasPass && h("section", { class: "panel" }, h("h2", {}, "Je hebt nog geen pas"),
-      h("p", {}, "Pak ergens op de avond een vrije pas en scan hem. Daarna kunnen anderen je codenaam op je uitproberen.")),
     h("section", { class: "panel identity", id: "identity" },
       h("h2", {}, "Jouw geheime identiteit"),
       h("p", { class: "codename" }, v.codename),
@@ -416,7 +409,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     h("section", { class: "panel" }, h("h2", {}, "Op het feest"), h("p", {}, v.guests.join(", "))),
     h("details", { class: "panel" }, h("summary", {}, "Herstelcode en afmelden"),
       h("p", {}, "Andere telefoon of browser? Vul daar deze code in: ", h("strong", {}, v.recovery)),
-      v.present && confirmButton("Ik ga naar huis", "Zeker weten?", () => goHome(""))),
+      v.present && confirmButton("Ik ga naar huis", "Zeker weten?", () => void call("present", { present: false }))),
   ];
 }
 
@@ -427,7 +420,7 @@ function render() {
   shown = state;
   $("#status").textContent = me?.name ?? "";
   $("#score").textContent = me && me.chips !== null ? chips(me.chips) : "";
-  const parts = me ? [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "join" && scanControl()];
+  const parts = me ? [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "game" && scanControl()];
   const bar = testBar();
   $("#app").replaceChildren(
     ...(bar ? [bar] : []),
