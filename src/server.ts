@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
   actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
-  setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
+  setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState, writeInBook,
 } from "./game/engine";
 import { reportSeen } from "./game/events";
 import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
@@ -280,6 +280,10 @@ export class World extends DurableObject<Env> {
       }
       case "place": {
         const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);
+        return reply(player, card, message);
+      }
+      case "book": {
+        const { card, message } = writeInBook(w, player, str(b, "code"), str(b, "text"), ctx);
         return reply(player, card, message);
       }
       case "toast": {

@@ -31,6 +31,7 @@ summary { cursor: pointer; min-height: 1.6rem; }
 .identity .codename { color: var(--brass); }
 .stamp { justify-self: start; border: 3px solid #1f6b48; color: #1f6b48; padding: .2rem .6rem; font-weight: 700; border-radius: 4px; transform: rotate(-2deg); }
 .hint { border: 1px solid var(--brass); border-radius: 6px; padding: .6rem .8rem; }
+.note { border-top: 1px solid #b9b39f; padding-top: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .todo { border: 1px solid var(--brass); }
 .message { background: var(--brass); color: var(--ink); border-radius: 8px; padding: .8rem 1rem; font-weight: 600; }
 .message.bad { background: var(--red); }

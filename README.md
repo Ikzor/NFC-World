@@ -49,7 +49,7 @@ Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: missies, bezoekerslijs
 
 ## Locaties, sporen en fiches
 
-Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen.
+Tik in `/beheer` onder **Locaties** op **Maak de 9 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen.
 
 Voor elke locatie geldt:
 
@@ -67,6 +67,7 @@ Voor elke locatie geldt:
 | Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
 | Kluisjes | Je eigen gegevens bekijken, of in het kluisje van een ander de codenaam vinden |
+| Gastenboek | Een berichtje achterlaten en die van anderen lezen. Het speelt niet mee: geen missies, sporen of fiches. Berichtjes blijven ook na een nieuw spel staan |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 

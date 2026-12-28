@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, leave, meView, openLocker, recover, releasePings, reportGone, scan,
+  actAtPlace, writeInBook, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, leave, meView, openLocker, recover, releasePings, reportGone, scan,
   setPresent, toastWith, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 
@@ -609,7 +609,7 @@ describe("locaties", () => {
   test("beheer: aanvullen, hernoemen, uitzetten", () => {
     const s = start();
     admin.addPlaces(s.w, s.ctx);
-    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(9);
+    expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(10);
     s.game.missions = [];
     admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false, "");
     expect(s.go(s.players[0]!, "stock")).toMatchObject({ name: "De zolder", active: false });
@@ -686,5 +686,38 @@ describe("verhaal uit beheer", () => {
     expect(p.notes).toEqual(["Beste 000,\nkom niet."]);
     expect(scan(w, p, card.code, ctx)).toMatchObject({ story: "Beste 000,\nkom niet.", first: false });
     expect(p.notes).toHaveLength(1);
+  });
+});
+
+describe("gastenboek", () => {
+  const start = () => {
+    const s = setup(3, 1, true);
+    return { ...s, code: s.w.cards.find((c) => c.action === "guestbook")!.code };
+  };
+
+  test("een berichtje blijft staan, ook na een nieuw spel", () => {
+    const { w, ctx, players, code, gameCard } = start();
+    expect(scan(w, players[0]!, code, ctx)).toMatchObject({ kind: "place", book: [] });
+    writeInBook(w, players[0]!, code, " Leuk feest.\nDank! ", ctx);
+    ctx.now += MIN;
+    const { card } = writeInBook(w, players[1]!, code, "Tot snel", ctx);
+    if (card.kind !== "place") throw new Error();
+    expect(card.book.map((b) => [b.name, b.text])).toEqual([["Speler 2", "Tot snel"], ["Speler 1", "Leuk feest.\nDank!"]]);
+    admin.newGame(w, 10, ctx);
+    expect(scan(w, addPlayer(w, gameCard, "Later", ctx), code, ctx)).toMatchObject({ book: card.book });
+    expect(() => writeInBook(w, w.game!.players[0]!, code, "  ", ctx)).toThrow(/tekens/);
+  });
+
+  test("het speelt niet mee en meldt niemand aan of af", () => {
+    const { w, ctx, players, code, game } = start();
+    scan(w, players[0]!, code, ctx);
+    writeInBook(w, players[0]!, code, "Hoi", ctx);
+    expect(game.visits).toHaveLength(0);
+    expect(players[0]!.present).toBe(true);
+    for (let i = 0; i < 6; i++) { ping(w, ctx); players.forEach((p) => meView(w, p, ctx)); }
+    expect(game.missions.some((m) => m.places?.includes(code))).toBe(false);
+    expect(() => join(w, code, "Nieuw", ctx)).toThrow(/gamekaart/);
+    const lockers = lockersCode(w);
+    expect(() => writeInBook(w, players[0]!, lockers, "Hoi", ctx)).toThrow(/geen gastenboek/);
   });
 });

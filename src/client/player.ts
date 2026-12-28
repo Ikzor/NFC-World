@@ -1,5 +1,5 @@
 import type { CardView, MeView, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
-import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
+import { $, ApiError, clock, dayAndTime, confirmButton, h, post, showVersion } from "./dom";
 import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
 import { isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
@@ -117,7 +117,7 @@ async function startScanning(byHand: boolean) {
 async function refresh() {
   if (busy || document.hidden || !token() || !me) return;
   if (document.activeElement?.matches("select") || document.querySelector("select[data-touched]")) return;
-  if ([...document.querySelectorAll("input")].some((i) => i.value !== "")) return;
+  if ([...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((i) => i.value !== "")) return;
   busy = true;
   try {
     const r = await post<PlayerResponse>("me", token());
@@ -217,6 +217,13 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
     h("h3", {}, "Of breek in bij"),
     c.lockers.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
       : h("div", { class: "answers" }, ...c.lockers.map((p) => button(p.name, () => void call("locker", { code: cardCode, target: p.id }), "quiet"))));
+  if (c.action === "guestbook") {
+    const text = h("textarea", { rows: "4", maxlength: "500", required: true });
+    body.push(
+      h("form", { submit: (e) => { e.preventDefault(); void call("book", { code: cardCode, text: text.value }); } },
+        h("label", {}, "Jouw berichtje", text), h("button", { type: "submit" }, "Schrijf in het gastenboek")),
+      ...c.book.map((b) => h("p", { class: "note" }, h("strong", {}, b.name), " ", h("small", {}, dayAndTime(b.at)), "\n", b.text)));
+  }
   if (c.trace) body.push(traces(c.visitors, c.trace));
   return h("section", { class: "panel scan" }, h("h2", {}, c.name), ...body.filter((b): b is Node | string => !!b));
 }

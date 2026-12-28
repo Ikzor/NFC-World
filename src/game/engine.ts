@@ -19,6 +19,7 @@ const MAX_PLAYERS = 60;
 const MAX_DEVICES = 3;
 const MAX_PINGS = 50;
 const MAX_CARDS = 200;
+const MAX_BOOK = 500;
 /** Genoeg om met een klein groepje te beginnen; de rest komt erbij als er meer gasten zijn */
 const FIRST_PASSES = 4;
 const TESTERS = ["Test Anna", "Test Bram", "Test Chris", "Test Dewi"];
@@ -186,6 +187,8 @@ export interface WorldState {
   texts?: Partial<Record<TextKey, string>>;
   /** Zelf geschreven events; blijven ook staan bij een nieuw spel */
   events?: GameEvent[];
+  /** Het gastenboek; blijft ook staan bij een nieuw spel */
+  book?: { at: number; name: string; text: string }[];
 }
 
 /** Fout met een tekst die de speler mag zien */
@@ -834,7 +837,7 @@ export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): Car
   if (card.kind === "place") {
     ensureMission(w, game, player, ctx);
     return placeView(w, game, player, card, ctx, card.enabled
-      ? [...arrive(w, game, player, code, ctx), ...(hasTraces(w) ? visit(w, game, player, code, ctx, card.action) : [])] : []);
+      ? [...arrive(w, game, player, code, ctx), ...(hasTraces(w) && card.action !== "guestbook" ? visit(w, game, player, code, ctx, card.action) : [])] : []);
   }
 
   const ownerId = game.owners[code];
@@ -884,7 +887,8 @@ export function openLocker(w: WorldState, player: Player, code: string, ownerId:
 
 // ---------- locaties ----------
 
-export const openPlaces = (w: WorldState) => w.cards.filter((c) => c.kind === "place" && c.enabled);
+/** Locaties die meespelen. Het gastenboek is alleen voor de leuk, dus daar komt geen missie, spoor of fiche. */
+export const openPlaces = (w: WorldState) => w.cards.filter((c) => c.kind === "place" && c.enabled && c.action !== "guestbook");
 /** Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen */
 const hasTraces = (w: WorldState) => openPlaces(w).some((c) => c.action !== "lockers");
 const openLockers = (w: WorldState) => openPlaces(w).filter((c) => c.action === "lockers");
@@ -979,12 +983,26 @@ function placeView(w: WorldState, game: Game, player: Player, card: Card, ctx: C
     people: action !== "mailbox" ? [] : game.players.filter((p) => p.present).map((p) => ({ id: p.id, name: p.name })),
     lockers: action !== "lockers" ? [] : game.players.filter((p) => p.present && p.id !== player.id)
       .map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    book: action === "guestbook" && card.enabled ? [...(w.book ?? [])].reverse() : [],
     elsewhere: action === "bar" ? elsewhere : [],
     busy: action !== "balcony" ? [] : elsewhere.map((c) => ({
       name: c.name,
       count: tracesAt(game, c.code).filter((v) => ctx.now - v.at < BUSY_WINDOW).length,
     })).sort((a, b) => b.count - a.count),
   };
+}
+
+/** Een berichtje in het gastenboek */
+export function writeInBook(w: WorldState, player: Player, code: string, raw: string, ctx: Ctx): { card: CardView; message: string } {
+  const game = needGame(w);
+  const card = cardOf(w, code);
+  if (card.action !== "guestbook" || !card.enabled) throw new GameError("Hier ligt geen gastenboek.");
+  const text = raw.trim();
+  if (text.length < 1 || text.length > 500) throw new GameError("Schrijf een berichtje van 1 tot 500 tekens.");
+  const book = (w.book ??= []);
+  if (book.length >= MAX_BOOK) throw new GameError("Het gastenboek is vol.");
+  book.push({ at: ctx.now, name: player.name, text });
+  return { card: placeView(w, game, player, card, ctx), message: "Je berichtje staat in het gastenboek." };
 }
 
 /** Vanaf wanneer de actie hier weer mag; null als het nu kan */

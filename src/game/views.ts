@@ -94,6 +94,8 @@ export type CardView =
       people: { id: string; name: string }[];
       /** Van wie er kluisjes zijn */
       lockers: { id: string; name: string }[];
+      /** Berichtjes in het gastenboek, nieuwste eerst */
+      book: { at: number; name: string; text: string }[];
       elsewhere: { code: string; name: string }[];
       busy: { name: string; count: number }[];
     }

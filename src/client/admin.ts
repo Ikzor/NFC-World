@@ -229,7 +229,7 @@ function placesPanel(v: AdminView): HTMLElement {
   const places = v.cards.filter((c) => c.kind === "place");
   const missing = PLACE_ACTIONS.filter((a) => !places.some((c) => c.action === a)).length;
   // De kluisjes horen bij de set, dus die tellen niet als begin
-  const none = places.every((c) => c.action === "lockers");
+  const none = places.every((c) => c.action === "lockers" || c.action === "guestbook");
   const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De zolder" });
   const action = actionSelect();
   return h("section", { class: "panel" }, h("h2", {}, "Locaties"),
