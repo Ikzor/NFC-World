@@ -3,11 +3,19 @@ import { admin, emptyWorld, join, meView, nextPing, releasePings, scan, setPrese
 import { reportSeen, type EventStep } from "../src/game/events";
 
 const MIN = 60_000;
+/** Een set met genoeg passen voor n spelers */
+function createSet(w: WorldState, n: number, ctx: Ctx) {
+  admin.createSet(w, ctx);
+  const passes = w.cards.filter((c) => c.kind === "pass");
+  if (passes.length < n) admin.addCards(w, "pass", n - passes.length, ctx);
+  else for (const c of passes.slice(n)) admin.deleteCard(w, c.code);
+}
+
 function setup(n = 2, seed = 1) {
   let s = seed;
   const ctx: Ctx = { now: 1_000_000, rand: () => { s = (s * 48271) % 2147483647; return s / 2147483647; } };
   const w = emptyWorld();
-  admin.createSet(w, Math.max(2, n), ctx);
+  createSet(w, Math.max(2, n), ctx);
   admin.addPlaces(w, ctx);
   admin.newGame(w, 10, ctx);
   const door = w.cards.find((c) => c.kind === "game")!.code;

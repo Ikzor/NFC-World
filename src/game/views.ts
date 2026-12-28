@@ -77,6 +77,8 @@ export type CardView =
   | { kind: "game" }
   | { kind: "unclaimed"; number: number; alreadyHasOne: boolean }
   | { kind: "ownPass" }
+  /** De uitlogkaart */
+  | { kind: "door"; present: boolean }
   | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; toast: string | null }
   | {
       kind: "locker"; id: string; owner: string; blockedUntil: number | null;

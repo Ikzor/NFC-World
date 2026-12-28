@@ -8,13 +8,13 @@ import { judgeTag } from "./wipe";
 
 const TOKEN = "nfcworld.beheer";
 type CardRow = AdminView["cards"][number];
-const KIND = { game: "Gamekaart", pass: "Pas", secret: "Geheime kaart", place: "Locatie" } as const;
+const KIND = { game: "Gamekaart", pass: "Pas", secret: "Geheime kaart", place: "Locatie", door: "Uitlogkaart" } as const;
 
 let view: AdminView | null = null;
 let error = "";
 let tab: "cards" | "game" | "events" | "story" = "cards";
 const token = () => localStorage.getItem(TOKEN);
-const cardName = (c: CardRow) => c.kind === "place" ? c.name! : (c.kind === "game" && c.number === 1 ? KIND.game : `${KIND[c.kind]} ${c.number}`);
+const cardName = (c: CardRow) => c.kind === "place" ? c.name! : ((c.kind === "game" || c.kind === "door") && c.number === 1 ? KIND[c.kind] : `${KIND[c.kind]} ${c.number}`);
 const cardUrl = (c: CardRow) => `${location.origin}/k/${c.code}`;
 
 async function act(action: string, body: object = {}): Promise<boolean> {
@@ -277,9 +277,30 @@ function cardRow(c: CardRow): HTMLElement {
         confirmButton("Verwijder", "Zeker weten?", () => void act("deleteCard", { code: c.code })))));
 }
 
+/** Hoeveel gasten nu geen pas kunnen pakken */
+const passesShort = (v: AdminView) => {
+  const waiting = v.game?.players.filter((p) => p.present && !p.hasPass).length ?? 0;
+  return Math.max(0, waiting - v.cards.filter((c) => c.kind === "pass" && !c.owner).length);
+};
+
+function passesPanel(v: AdminView): HTMLElement {
+  const passes = v.cards.filter((c) => c.kind === "pass");
+  const free = passes.filter((c) => !c.owner).length;
+  const short = passesShort(v);
+  const add = (kind: "pass" | "secret", count: number, label: string, cls = "quiet") =>
+    h("button", { type: "button", class: cls, click: () => void act("addCards", { kind, count }) }, label);
+  return h("section", { class: "panel" }, h("h2", {}, `${passes.length} passen, ${free} vrij`),
+    h("p", {}, short > 0 ? `${short === 1 ? "Er is 1 gast" : `Er zijn ${short} gasten`} zonder pas, en er ligt geen vrije meer.`
+      : "Elke gast heeft een pas nodig. Je hoeft vooraf niet te weten hoeveel er komen: het spel past zich aan wie er is."),
+    h("div", { class: "buttons" },
+      short > 0 && add("pass", short, short === 1 ? "Maak er 1 bij" : `Maak er ${short} bij`, ""),
+      add("pass", 1, "1 pas erbij"), add("pass", 5, "5 passen erbij"), add("secret", 1, "1 geheime kaart erbij")));
+}
+
 function cardsTab(v: AdminView): (HTMLElement | false)[] {
-  const players = numberInput(v.cards.filter((c) => c.kind === "pass").length || 2, 2, 60);
   const empty = v.cards.filter((c) => !c.written);
+  const has = (kind: CardRow["kind"]) => v.cards.some((c) => c.kind === kind);
+  const incomplete = !has("game") || !has("door") || !has("pass") || !v.cards.some((c) => c.action === "lockers");
   return [
     !nfcSupported() && h("p", { class: "message bad" },
       "Deze browser kan geen kaartjes schrijven. Open deze pagina in Chrome op een Android-telefoon, via https. Je kunt ook elke link kopiëren en schrijven met NFC Tools."),
@@ -288,10 +309,12 @@ function cardsTab(v: AdminView): (HTMLElement | false)[] {
       nfcSupported() && h("div", { class: "buttons" },
         empty.length > 0 && h("button", { type: "button", click: () => writeCards(empty) }, "Schrijf lege kaartjes"),
         h("button", { type: "button", class: "quiet", click: checkCards }, "Controleer een kaartje")),
-      h("form", { class: "inline", submit: (e) => { e.preventDefault(); void act("createSet", { players: Number(players.value) }); } },
-        h("label", {}, "Aantal spelers", players),
-        h("button", { type: "submit", class: v.cards.length ? "quiet" : "" }, v.cards.length ? "Vul de set aan" : "Maak de set")),
+      incomplete && h("p", {}, v.cards.length === 0
+        ? "Je begint met een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier passen. Komen er meer gasten, dan maak je passen bij."
+        : "Er ontbreekt nog een vast kaartje, zoals de uitlogkaart."),
+      incomplete && h("button", { type: "button", click: () => void act("createSet") }, v.cards.length ? "Vul de set aan" : "Maak de set"),
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
+    v.cards.length > 0 && passesPanel(v),
     placesPanel(v),
     nfcSupported() && h("section", { class: "panel" }, h("h2", {}, "Kaartjes leegmaken"),
       h("p", { class: "small" }, v.game && !v.game.talk
@@ -372,6 +395,7 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
       h("p", {}, g.talk ? "Iedereen mag alles laten zien. Scannen kan gewoon nog."
         : g.wave === 0 ? "Alles is al te ontdekken. De eerste missie komt met je eerste missieping."
         : `Iedereen heeft ${g.wave === 1 ? "1 missie" : `${g.wave} missies`} gekregen. Wie later komt, krijgt er meteen een.`),
+      passesShort(v) > 0 && h("p", { class: "hint" }, `${passesShort(v) === 1 ? "1 gast kan" : `${passesShort(v)} gasten kunnen`} geen pas pakken. Maak er bij Kaartjes een paar bij.`),
       secretsWithoutPlace > 0 && h("p", { class: "hint" }, "Vul bij de geheime kaarten een raadsel in, anders komen ze niet in missies en hints voor."),
       g.talk ? h("button", { type: "button", class: "quiet", click: () => void act("setTalk", { talk: false }) }, "Sluit de dossiers weer")
         : confirmButton("Open de dossiers om na te praten", "Geplande pings vervallen. Zeker?", () => void act("setTalk", { talk: true }))),

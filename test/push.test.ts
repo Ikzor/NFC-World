@@ -68,7 +68,7 @@ describe("berichten", () => {
     let n = 0;
     const ctx: Ctx = { now: 1_000_000, rand: () => (n = (n * 16807 + 11) % 2147483647) / 2147483647 };
     const w = emptyWorld();
-    admin.createSet(w, 3, ctx);
+    admin.createSet(w, ctx);
     admin.newGame(w, 10, ctx);
     const door = w.cards.find((c) => c.kind === "game")!.code;
     const players = ["A", "B", "C"].map((name) => join(w, door, name, ctx));

@@ -19,7 +19,7 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 
 ## Kaartjes schrijven
 
-1. Kies in `/beheer` het aantal spelers en tik op **Maak de set** (2 spelers is 6 kaartjes, 5 spelers is 9).
+1. Tik in `/beheer` op **Maak de set**. Dat zijn 9 kaartjes: een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier passen. Hoeveel gasten er komen hoef je niet te weten. Zijn er meer dan vier, dan tik je op **5 passen erbij**, ook midden in een spel.
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
@@ -32,14 +32,16 @@ Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
-- **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij meer dan 20 spelers maakt de set er een tweede plek bij. Iedereen heeft één kluisje, dat je op beide plekken kunt openen. Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
+- **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij een grote groep kun je onder **Eigen locatie toevoegen** een tweede plek met kluisjes maken. Iedereen houdt één kluisje, dat op beide plekken opengaat.
+- **De uitlogkaart** hang je bij de deur. Wie naar huis gaat, scant hem en bevestigt. De pas komt vrij voor een ander, en het spel houdt geen rekening meer met die gast.
+- Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
 - Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
 
 ## Met hoeveel mensen
 
-Spelen kan met 2 tot 60 spelers. Met 2 of 3 mensen is het een duel in plaats van een feest:
+Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: missies, bezoekerslijsten en events kijken steeds naar wie er op dat moment is. Met 2 of 3 mensen is het een duel in plaats van een feest:
 
 - Met 2 spelers krijg je geen missie **Leg contact**, want er is maar één ander. Je breekt in om de codenaam van de ander te vinden.
 - **Breng een toost uit** komt pas vanaf 4 spelers.

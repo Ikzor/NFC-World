@@ -229,6 +229,12 @@ function cardPanel(c: CardView): HTMLElement | null {
   switch (c.kind) {
     case "game": return null;
     case "ownPass": return panel("Dit is jouw pas", h("p", {}, "Laat hem alleen scannen door wie je juiste codenaam noemt."));
+    case "door": return c.present
+      ? panel("Ga je naar huis?",
+        h("p", {}, "Meld je hier af. Je pas komt vrij en niemand krijgt nog een missie over jou."),
+        h("button", { type: "button", click: () => void call("leave", { code: cardCode }) }, "Ja, meld me af"),
+        h("p", { class: "small" }, "Alleen even naar buiten? Dan hoef je niets te doen."))
+      : panel("Tot de volgende keer", h("p", {}, "Je bent afgemeld. Blijf je toch nog even, tik dan hieronder op “Ik doe weer mee” en pak een vrije pas."));
     case "unclaimed": return panel(`Vrije pas, nummer ${c.number}`,
       c.alreadyHasOne
         ? h("p", {}, "Je hebt al een pas. Deze is voor iemand anders.")
@@ -374,7 +380,7 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     v.talk && talkPanel(),
     ...v.tasks.map(taskPanel),
     notifyPanel(v.recovery, () => void enableNotifications()),
-    !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
+    v.present && !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
     ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, `Een vraag van ${texts?.sender}`),
       h("p", {}, `Heb je tegen ${c.name} het woord “${c.word}” gezegd?`),

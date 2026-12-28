@@ -8,7 +8,7 @@ import {
 } from "./events";
 import type { AdminView, CardView, MeView, MissionView } from "./views";
 
-export type CardKind = "game" | "pass" | "secret" | "place";
+export type CardKind = "game" | "pass" | "secret" | "place" | "door";
 export type SecretContent = "hint" | "picklock" | "none";
 export type MissionType = "contact" | "intercept" | "search" | "regular" | "shadow" | "word" | "toast";
 
@@ -19,6 +19,8 @@ const MAX_PLAYERS = 60;
 const MAX_DEVICES = 3;
 const MAX_PINGS = 50;
 const MAX_CARDS = 200;
+/** Genoeg om met een klein groepje te beginnen; de rest komt erbij als er meer gasten zijn */
+const FIRST_PASSES = 4;
 const TESTERS = ["Test Anna", "Test Bram", "Test Chris", "Test Dewi"];
 const START_CHIPS = 2;
 const CHIP_EVERY = 15 * MINUTE;
@@ -382,6 +384,21 @@ export function setPresent(w: WorldState, player: Player, present: boolean, ctx:
     moveMission(w, game, m, next, ctx);
     addLog(byId(game, m.playerId), "Je contact is vertrokken. Je missie is aangepast.", ctx);
   }
+}
+
+/** Naar huis: de pas is weer vrij voor een ander */
+function goHome(w: WorldState, player: Player, ctx: Ctx): string {
+  const game = needGame(w);
+  const hadPass = owns(w, game, player.id, "pass");
+  setPresent(w, player, false, ctx);
+  for (const [code, owner] of Object.entries(game.owners)) if (owner === player.id) delete game.owners[code];
+  return hadPass ? "Je bent afgemeld. Leg je pas terug, dan kan een ander hem gebruiken." : "Je bent afgemeld.";
+}
+
+export function leave(w: WorldState, player: Player, code: string, ctx: Ctx): string {
+  if (cardOf(w, code).kind !== "door") throw new GameError("Afmelden kan met de uitlogkaart bij de deur.");
+  if (!player.present) throw new GameError("Je was al afgemeld.");
+  return goHome(w, player, ctx);
 }
 
 // ---------- berichten ----------
@@ -807,6 +824,7 @@ export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): Car
   const game = needGame(w);
   const card = cardOf(w, code);
   if (card.kind === "game") return { kind: "game" };
+  if (card.kind === "door") return { kind: "door", present: player.present };
   if (card.kind === "secret") {
     ensureMission(w, game, player, ctx);
     const { text, first } = openSecret(w, game, player, card, ctx);
@@ -1222,7 +1240,7 @@ function nextLockersName(w: WorldState): string {
 }
 
 function addCard(w: WorldState, kind: CardKind, ctx: Ctx) {
-  if (w.cards.length >= MAX_CARDS) throw new GameError("Er zijn al 200 kaartjes.");
+  if (w.cards.length >= MAX_CARDS) throw new GameError(`Er zijn al ${MAX_CARDS} kaartjes.`);
   const number = nextNumber(w, kind);
   w.cards.push({
     code: randomCode(12, ctx), kind, number, written: false, place: "",
@@ -1268,18 +1286,20 @@ export const admin = {
     }
     w.texts = next;
   },
-  /** Vult aan tot er genoeg kaartjes zijn; bestaande kaartjes blijven geldig. */
-  createSet(w: WorldState, players: number, ctx: Ctx) {
-    if (!Number.isInteger(players) || players < 2 || players > MAX_PLAYERS)
-      throw new GameError(`Kies 2 tot ${MAX_PLAYERS} spelers.`);
-    const want = {
-      game: 1, pass: players, secret: Math.max(2, Math.round(players / 5)),
-    };
-    for (const kind of Object.keys(want) as (keyof typeof want)[])
-      while (w.cards.filter((c) => c.kind === kind).length < want[kind]) addCard(w, kind, ctx);
-    while (w.cards.filter((c) => c.action === "lockers").length < Math.ceil(players / 20)) admin.addPlace(w, nextLockersName(w), "lockers", ctx);
+  /** Vult aan wat er nog ontbreekt; bestaande kaartjes blijven geldig. Het aantal gasten hoeft niemand te weten. */
+  createSet(w: WorldState, ctx: Ctx) {
+    const count = (kind: CardKind) => w.cards.filter((c) => c.kind === kind).length;
+    const passes = count("pass") > 0 ? 0 : FIRST_PASSES;
+    for (const kind of ["game", "door"] as const) if (count(kind) === 0) addCard(w, kind, ctx);
+    for (let i = 0; i < passes; i++) addCard(w, "pass", ctx);
+    while (count("secret") < 2) addCard(w, "secret", ctx);
+    if (!w.cards.some((c) => c.action === "lockers")) admin.addPlace(w, PLACES.lockers.name, "lockers", ctx);
   },
-  addCard,
+  addCards(w: WorldState, kind: CardKind, count: number, ctx: Ctx) {
+    if (!Number.isInteger(count) || count < 1 || count > MAX_PLAYERS) throw new GameError(`Maak 1 tot ${MAX_PLAYERS} kaartjes per keer.`);
+    if (w.cards.length + count > MAX_CARDS) throw new GameError(`Er passen hooguit ${MAX_CARDS} kaartjes in het spel.`);
+    for (let i = 0; i < count; i++) addCard(w, kind, ctx);
+  },
   /** Zonder tijdstip gaat het bericht meteen weg */
   addPing(w: WorldState, order: { kind: PingKind; text: string; at: number | null; repeat: Ping["repeat"] }, ctx: Ctx) {
     const game = needGame(w);
@@ -1357,10 +1377,7 @@ export const admin = {
   },
   /** Meldt een speler af en maakt de pas vrij voor een ander */
   releaseCards(w: WorldState, id: string, ctx: Ctx) {
-    const game = needGame(w);
-    const player = byId(game, id);
-    setPresent(w, player, false, ctx);
-    for (const [code, owner] of Object.entries(game.owners)) if (owner === id) delete game.owners[code];
+    goHome(w, byId(needGame(w), id), ctx);
   },
   /** Vier testspelers met een pas, zodat één telefoon genoeg is om alles te proberen */
   addTesters(w: WorldState, count: number, ctx: Ctx) {

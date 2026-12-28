@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, join, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, scan,
   setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
 } from "./game/engine";
 import { reportSeen } from "./game/events";
@@ -190,11 +190,11 @@ export class World extends DurableObject<Env> {
     if (!token || !sessions.includes(token)) throw new HttpError(401, "Log opnieuw in.");
     switch (action) {
       case "state": break;
-      case "createSet": admin.createSet(w, num(b, "players"), ctx); break;
-      case "addCard": {
+      case "createSet": admin.createSet(w, ctx); break;
+      case "addCards": {
         const kind = str(b, "kind");
-        if (!["game", "pass", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
-        admin.addCard(w, kind as CardKind, ctx);
+        if (!["pass", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
+        admin.addCards(w, kind as CardKind, num(b, "count"), ctx);
         break;
       }
       case "addPlaces": admin.addPlaces(w, ctx); break;
@@ -296,6 +296,10 @@ export class World extends DurableObject<Env> {
       case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));
       case "shadow": return reply(player, null, answerShadow(w, player, str(b, "id"), str(b, "code"), ctx));
       case "seen": return reply(player, null, reportSeen(w, player, str(b, "id"), b.who === null ? null : str(b, "who"), ctx));
+      case "leave": {
+        const message = leave(w, player, str(b, "code"), ctx);
+        return reply(player, scan(w, player, str(b, "code"), ctx), message);
+      }
       case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");

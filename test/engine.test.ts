@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, meView, openLocker, recover, releasePings, reportGone, scan,
+  actAtPlace, admin, answerShadow, claimWord, confirmWord, upgrade, answerPass, claimCard, crackLocker, emptyWorld, join, leave, meView, openLocker, recover, releasePings, reportGone, scan,
   setPresent, toastWith, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 
@@ -22,10 +22,18 @@ function seeded(seed: number): Ctx {
   };
 }
 
+/** Een set met genoeg passen voor n spelers */
+function createSet(w: WorldState, n: number, ctx: Ctx) {
+  admin.createSet(w, ctx);
+  const passes = w.cards.filter((c) => c.kind === "pass");
+  if (passes.length < n) admin.addCards(w, "pass", n - passes.length, ctx);
+  else for (const c of passes.slice(n)) admin.deleteCard(w, c.code);
+}
+
 function setup(n = 5, seed = 1, places = false) {
   const ctx = seeded(seed);
   const w = emptyWorld();
-  admin.createSet(w, n, ctx);
+  createSet(w, n, ctx);
   for (const c of w.cards.filter((c) => c.kind === "secret")) admin.setSecret(w, c.code, `plek ${c.number}`, c.content, "");
   if (places) admin.addPlaces(w, ctx);
   admin.newGame(w, 10, ctx);
@@ -54,15 +62,37 @@ function duel() {
   return { ...s, hunter: get(a.playerId), rival: get(b.playerId), contact: get(a.contactId!) };
 }
 
-test("een set voor 5 spelers is 9 kaartjes en aanvullen laat codes staan", () => {
+test("de set vraagt geen aantal spelers; aanvullen laat alles staan en passen komen los erbij", () => {
   const ctx = seeded(1);
   const w = emptyWorld();
-  admin.createSet(w, 5, ctx);
-  expect(w.cards).toHaveLength(9);
+  admin.createSet(w, ctx);
+  expect(w.cards.map((c) => c.kind).sort()).toEqual(["door", "game", "pass", "pass", "pass", "pass", "place", "secret", "secret"]);
   const codes = w.cards.map((c) => c.code);
-  admin.createSet(w, 40, ctx);
-  expect(w.cards).toHaveLength(51);
-  expect(w.cards.map((c) => c.code)).toEqual(expect.arrayContaining(codes));
+  admin.createSet(w, ctx);
+  expect(w.cards.map((c) => c.code)).toEqual(codes);
+  admin.addCards(w, "pass", 40, ctx);
+  expect(w.cards.filter((c) => c.kind === "pass").at(-1)!.number).toBe(44);
+  // Een set van voor de uitlogkaart krijgt alleen die erbij
+  admin.deleteCard(w, w.cards.find((c) => c.kind === "door")!.code);
+  admin.createSet(w, ctx);
+  expect(w.cards).toHaveLength(49);
+  expect(() => admin.addCards(w, "pass", 0, ctx)).toThrow();
+});
+
+test("uitlogkaart: afmelden na bevestiging, de pas komt vrij, en terugkomen kan", () => {
+  const { w, ctx, hunter, contact, game } = duel();
+  const door = w.cards.find((c) => c.kind === "door")!.code;
+  const pass = passOf(w, contact);
+  expect(scan(w, contact, door, ctx)).toEqual({ kind: "door", present: true });
+  expect(contact.present).toBe(true);
+  expect(() => leave(w, contact, pass, ctx)).toThrow(/uitlogkaart/);
+  expect(leave(w, contact, door, ctx)).toMatch(/pas terug/);
+  expect(() => leave(w, contact, door, ctx)).toThrow(/al afgemeld/);
+  expect(game.missions.some((m) => !m.done && m.playerId === hunter.id && m.contactId === contact.id)).toBe(false);
+  expect(scan(w, hunter, pass, ctx)).toMatchObject({ kind: "unclaimed" });
+  setPresent(w, contact, true, ctx);
+  claimCard(w, contact, pass);
+  expect(meView(w, contact, ctx)).toMatchObject({ present: true, hasPass: true });
 });
 
 test("5 spelers: 2 keer contact, 2 keer onderscheppen, 1 keer zoeken", () => {
@@ -110,13 +140,12 @@ test.each([2, 3, 4, 5, 12, 40])("60 willekeurige avonden met %i spelers: elke op
 });
 
 describe("kleine groepen", () => {
-  test.each([[2, 6], [3, 7], [4, 8]])("%i spelers: %i kaartjes, elke missie is haalbaar, en de eerste komt altijd", (n, cards) => {
+  test.each([[2, 6], [3, 7], [4, 8]])("%i spelers: elke missie is haalbaar, en de eerste komt altijd", (n, cards) => {
     const problems: string[] = [];
     const seen = new Set<string>();
     for (let seed = 0; seed < 200; seed++) {
       const places = seed % 2 === 1;
       const { w, ctx, players, game } = setup(n, seed, places);
-      if (w.cards.length !== cards + (places ? 8 : 0)) problems.push(`${w.cards.length} kaartjes`);
       if (seed % 4 < 2) for (const c of w.cards) c.place = ""; // zonder raadsels
       for (const round of [1, 2, 3]) {
         ping(w, ctx);
@@ -383,7 +412,7 @@ test("beheer ziet geen codenamen, zodat de beheerder kan meespelen", () => {
 test("testspelers: vier met pas, herhalen voegt niets toe, sleutels alleen van testspelers", () => {
   const ctx = seeded(1);
   const w = emptyWorld();
-  admin.createSet(w, 5, ctx);
+  createSet(w, 5, ctx);
   admin.newGame(w, 10, ctx);
   admin.addTesters(w, 4, ctx);
   admin.addTesters(w, 4, ctx);
