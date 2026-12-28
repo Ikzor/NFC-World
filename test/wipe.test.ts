@@ -8,7 +8,7 @@ const tag = (url: string | null, empty = false) => ({ serial: "1", url, empty })
 
 test("alleen kaartjes van dit spel die niet meedoen zijn inactief", () => {
   const w = emptyWorld();
-  admin.createSet(w, 5, ctx);
+  admin.createSet(w, ctx);
   const link = `${O}/k/${w.cards[1]!.code}`;
   const kind = (t: ReturnType<typeof tag>) => judgeTag(t, admin.view(w, ctx), O).kind;
 

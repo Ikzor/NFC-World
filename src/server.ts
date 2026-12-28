@@ -1,10 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackVault, emptyWorld, GameError, join, meView, nextPing, openAccount, publicTexts, recordPush, recover, releasePings, reportGone, scan,
-  setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState,
+  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, dropMission, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, resumeMission, scan,
+  setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState, writeInBook,
 } from "./game/engine";
-import { reportSeen } from "./game/events";
+import { dropTask, reportSeen } from "./game/events";
 import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
 import type { AdminView, CardView, PlayerResponse } from "./game/views";
 
@@ -190,11 +190,11 @@ export class World extends DurableObject<Env> {
     if (!token || !sessions.includes(token)) throw new HttpError(401, "Log opnieuw in.");
     switch (action) {
       case "state": break;
-      case "createSet": admin.createSet(w, num(b, "players"), ctx); break;
-      case "addCard": {
+      case "createSet": admin.createSet(w, ctx); break;
+      case "addCards": {
         const kind = str(b, "kind");
-        if (!["game", "pass", "vault", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
-        admin.addCard(w, kind as CardKind, ctx);
+        if (!["pass", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
+        admin.addCards(w, kind as CardKind, num(b, "count"), ctx);
         break;
       }
       case "addPlaces": admin.addPlaces(w, ctx); break;
@@ -272,14 +272,18 @@ export class World extends DurableObject<Env> {
         const message = answerPass(w, player, str(b, "code"), str(b, "codename"), ctx);
         return reply(player, scan(w, player, str(b, "code"), ctx), message);
       }
-      case "account": return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx));
-      case "vault": {
+      case "locker": return reply(player, openLocker(w, player, str(b, "code"), str(b, "target"), ctx));
+      case "crack": {
         const attempt = b.picklock === true ? "picklock" as const : { answer: str(b, "answer") };
-        const message = crackVault(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
-        return reply(player, openAccount(w, player, str(b, "code"), str(b, "target"), ctx), message);
+        const message = crackLocker(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
+        return reply(player, openLocker(w, player, str(b, "code"), str(b, "target"), ctx), message);
       }
       case "place": {
         const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);
+        return reply(player, card, message);
+      }
+      case "book": {
+        const { card, message } = writeInBook(w, player, str(b, "code"), str(b, "text"), ctx);
         return reply(player, card, message);
       }
       case "toast": {
@@ -296,6 +300,13 @@ export class World extends DurableObject<Env> {
       case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));
       case "shadow": return reply(player, null, answerShadow(w, player, str(b, "id"), str(b, "code"), ctx));
       case "seen": return reply(player, null, reportSeen(w, player, str(b, "id"), b.who === null ? null : str(b, "who"), ctx));
+      case "leave": {
+        const message = leave(w, player, str(b, "code"), ctx);
+        return reply(player, scan(w, player, str(b, "code"), ctx), message);
+      }
+      case "drop": return reply(player, null, dropMission(w, player, str(b, "id")));
+      case "resume": return reply(player, null, resumeMission(w, player, str(b, "id"), ctx));
+      case "dropTask": return reply(player, null, dropTask(w, player, str(b, "id"), ctx));
       case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
       case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
       default: throw new HttpError(404, "Onbekende actie.");

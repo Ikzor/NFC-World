@@ -3,15 +3,21 @@ import type { PlaceAction, TextKey } from "./content";
 import type { GameEvent, RunStep, StepKind } from "./events";
 import type { CardKind, MissionType, PingKind, SecretContent } from "./engine";
 
+/** waiting: op een ander of op de klok. late: alleen bij opdrachten uit events, want die hebben een eindtijd. */
+export type MissionStatus = "new" | "busy" | "waiting" | "late" | "done" | "dropped";
+
 export interface MissionView {
   id: string;
   type: MissionType;
+  status: MissionStatus;
   from: string | null;
   /** Alleen bij contact leggen */
   codename?: string;
   candidates?: string[];
   /** Alleen bij onderscheppen */
   contactName?: string;
+  /** Waar de kluisjes zijn */
+  breakInAt?: string;
   facts: { label: string; value: string }[];
   hints: string[];
   /** Alleen bij zoeken */
@@ -30,6 +36,7 @@ export interface MissionView {
 export interface TaskView {
   id: string;
   kind: "go" | "watch";
+  status: MissionStatus;
   text: string;
   place: string;
   from: string;
@@ -45,6 +52,8 @@ export interface MeView {
   name: string;
   present: boolean;
   recovery: string;
+  /** Meldingen staan aan, op welke telefoon of in welke browser dan ook */
+  reachable: boolean;
   codename: string;
   cover: { label: string; value: string }[];
   hasPass: boolean;
@@ -58,6 +67,8 @@ export interface MeView {
   tasks: TaskView[];
   /** Openstaande missies, nieuwste eerst */
   missions: MissionView[];
+  /** Weggegooid, nieuwste eerst */
+  dropped: MissionView[];
   finished: { type: MissionType; note: string | null }[];
   known: { name: string; codename: string }[];
   /** Berichten aan iedereen, nieuwste eerst */
@@ -75,12 +86,13 @@ export type CardView =
   | { kind: "game" }
   | { kind: "unclaimed"; number: number; alreadyHasOne: boolean }
   | { kind: "ownPass" }
+  /** De uitlogkaart */
+  | { kind: "door"; present: boolean }
   | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; toast: string | null }
   | {
-      kind: "account"; id: string; owner: string; blockedUntil: number | null;
+      kind: "locker"; id: string; owner: string; blockedUntil: number | null;
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
-  | { kind: "vault"; accounts: { id: string; name: string }[]; visitors: Visitor[]; trace: Trace | null }
   | { kind: "toast"; owner: string; left: number }
   | {
       kind: "place"; name: string; action: PlaceAction; text: string; sentences: string[]; notices: string[]; active: boolean;
@@ -89,6 +101,10 @@ export type CardView =
       button: string | null; cost: number; againAt: number | null; chipAt: number | null;
       letter: string | null;
       people: { id: string; name: string }[];
+      /** Van wie er kluisjes zijn */
+      lockers: { id: string; name: string }[];
+      /** Berichtjes in het gastenboek, nieuwste eerst */
+      book: { at: number; name: string; text: string }[];
       elsewhere: { code: string; name: string }[];
       busy: { name: string; count: number }[];
     }

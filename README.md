@@ -19,7 +19,7 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 
 ## Kaartjes schrijven
 
-1. Kies in `/beheer` het aantal spelers en tik op **Maak de set** (2 spelers is 6 kaartjes, 5 spelers is 9).
+1. Tik in `/beheer` op **Maak de set**. Dat zijn 9 kaartjes: een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier passen. Hoeveel gasten er komen hoef je niet te weten. Zijn er meer dan vier, dan tik je op **5 passen erbij**, ook midden in een spel.
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
@@ -32,14 +32,16 @@ Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
-- Er is één algemene kluis. Leg die op een vaste plek. Bij meer dan 20 spelers maakt de set er een extra bij; elke kluiskaart opent dezelfde kluis.
+- **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij een grote groep kun je onder **Eigen locatie toevoegen** een tweede plek met kluisjes maken. Iedereen houdt één kluisje, dat op beide plekken opengaat.
+- **De uitlogkaart** hang je bij de deur. Wie naar huis gaat, scant hem en bevestigt. De pas komt vrij voor een ander, en het spel houdt geen rekening meer met die gast.
+- Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
 - Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
 - Zonder kaartjes testen kan ook: open de links onder **Link en meer** op verschillende telefoons.
 
 ## Met hoeveel mensen
 
-Spelen kan met 2 tot 60 spelers. Met 2 of 3 mensen is het een duel in plaats van een feest:
+Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: missies, bezoekerslijsten en events kijken steeds naar wie er op dat moment is. Met 2 of 3 mensen is het een duel in plaats van een feest:
 
 - Met 2 spelers krijg je geen missie **Leg contact**, want er is maar één ander. Je breekt in om de codenaam van de ander te vinden.
 - **Breng een toost uit** komt pas vanaf 4 spelers.
@@ -47,9 +49,9 @@ Spelen kan met 2 tot 60 spelers. Met 2 of 3 mensen is het een duel in plaats van
 
 ## Locaties, sporen en fiches
 
-Tik in `/beheer` onder **Locaties** op **Maak de 8 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doet er geen enkele mee, dan speel je zonder fiches en sporen.
+Tik in `/beheer` onder **Locaties** op **Maak de 9 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen.
 
-Voor elke locatie en de kluis geldt:
+Voor elke locatie geldt:
 
 - Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers, en minder als jullie met 2 of 3 zijn), en je komt er zelf bij.
 - Je spoor wissen kost 1 fiche. Iedereen begint met 2 fiches.
@@ -64,6 +66,8 @@ Voor elke locatie en de kluis geldt:
 | Schuur | Eén keer per halfuur een vermomming: je volgende spoor krijgt een valse codenaam |
 | Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
+| Kluisjes | Je eigen gegevens bekijken, of in het kluisje van een ander de codenaam vinden |
+| Gastenboek | Een berichtje achterlaten en die van anderen lezen. Het speelt niet mee: geen missies, sporen of fiches. Berichtjes blijven ook na een nieuw spel staan |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 
@@ -71,7 +75,11 @@ Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het for
 
 Er zijn geen rondes, geen punten en geen einde. Zodra je een spel begint, is alles te ontdekken. Iedereen houdt de hele avond dezelfde codenaam.
 
-Een missie blijft staan tot hij klaar is. Een gelukte missie geeft een fiche en een nieuwe aanwijzing. Wat iemand al vond voordat de missie kwam, telt meteen mee. Wie later komt, krijgt direct een missie als er al een missieping was.
+De balk van een missie laat met kleur en een woord zien hoe die ervoor staat: geel is nieuw (de eerste 10 minuten), blauw is bezig, paars is even wachten op een ander of op de klok, rood is bijna te laat (alleen bij events, de laatste 2 minuten), groen is klaar en grijs is weggegooid. Tik op de balk om de missie in te klappen.
+
+Met **Gooi weg** verdwijnt een missie zonder straf. In het **Menu** staan weggegooide en afgeronde missies, en met **Toch doen** haal je er een terug. Een weggegooide opdracht uit een event gaat naar een andere speler en komt niet terug.
+
+Een missie blijft staan tot hij klaar is of tot je hem weggooit. Een gelukte missie geeft een fiche en een nieuwe aanwijzing. Wat iemand al vond voordat de missie kwam, telt meteen mee. Wie later komt, krijgt direct een missie als er al een missieping was.
 
 Wil je napraten, tik dan in `/beheer` op **Open de dossiers om na te praten**. Geplande pings vervallen dan. Scannen kan gewoon nog.
 
@@ -104,7 +112,7 @@ In `/beheer` onder **Spel** staat **Ping iedereen**. Je stuurt een missie, een h
 Gasten doen dit één keer:
 
 - **Android:** tik in het spel op **Zet meldingen aan** en sta het toe.
-- **iPhone (vanaf iOS 16.4):** zet het spel eerst op het beginscherm, open het daar en vul de herstelcode in. Tik dan op **Zet meldingen aan**. De stappen en de code staan in het spel.
+- **iPhone (vanaf iOS 16.4):** zet het spel eerst op het beginscherm, open het daar en vul de herstelcode in. Tik dan op **Zet meldingen aan**. De stappen en de code staan in het spel. Een kaartje opent altijd Safari, ook met het spel op het beginscherm. Alleen op een iPhone meldt het spel dat, met of je bent aangemeld en of meldingen aanstaan.
 
 Wie geen meldingen aanzet, ziet het bericht op de spelpagina. Een telefoon op stil of met Niet storen aan geeft geen geluid.
 

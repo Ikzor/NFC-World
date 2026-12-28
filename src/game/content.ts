@@ -40,7 +40,7 @@ export const CODENAME_LAST = [
 ];
 
 /** Wat je op een locatie kunt doen. Naam en plek kiest de beheerder zelf. */
-export type PlaceAction = "bar" | "roulette" | "mailbox" | "lab" | "meeting" | "stock" | "coats" | "balcony";
+export type PlaceAction = "bar" | "roulette" | "mailbox" | "lab" | "meeting" | "stock" | "coats" | "balcony" | "lockers" | "guestbook";
 
 export const PLACES: Record<PlaceAction, {
   name: string;
@@ -67,7 +67,7 @@ export const PLACES: Record<PlaceAction, {
   },
   lab: {
     name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, wait: 30,
-    text: "Tussen de pannen staat een laboratorium. Met een loper breek je in bij de kluis zonder vraag.",
+    text: "Tussen de pannen staat een laboratorium. Met een loper open je een kluisje zonder iets over de eigenaar te weten.",
   },
   meeting: {
     name: "De tuin", label: "Samen een fiche verdienen", button: null, cost: 0, wait: 0,
@@ -84,6 +84,14 @@ export const PLACES: Record<PlaceAction, {
   balcony: {
     name: "Het balkon", label: "Afluisteren waar het druk is", button: null, cost: 0, wait: 0,
     text: "Van hieruit hoor je waar het druk is. Dit telt de bezoekers van het laatste halfuur.",
+  },
+  lockers: {
+    name: "De kluisjes", label: "Inbreken in een kluisje", button: null, cost: 0, wait: 0,
+    text: "Elke gast heeft hier een kluisje met de eigen codenaam erin. Dat van een ander gaat open als je iets over diegene weet.",
+  },
+  guestbook: {
+    name: "Het gastenboek", label: "Een berichtje achterlaten", button: null, cost: 0, wait: 0,
+    text: "Een echt gastenboek. Schrijf iets als je dat leuk vindt.",
   },
 };
 export const PLACE_ACTIONS = Object.keys(PLACES) as PlaceAction[];

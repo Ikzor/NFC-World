@@ -1,7 +1,7 @@
-import type { CardView, MeView, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
-import { $, ApiError, clock, confirmButton, h, post, showVersion } from "./dom";
+import type { CardView, MeView, MissionStatus, MissionView, PlayerResponse, Trace, Visitor } from "../game/views";
+import { $, ApiError, clock, dayAndTime, confirmButton, h, post, showVersion } from "./dom";
 import { loadKit, PLAYER_TOKEN as TOKEN, stopKit, switchTo } from "./testkit";
-import { isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
+import { iphoneNote, isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 
 const codeIn = (path: string) => path.match(/^\/k\/([a-z0-9]+)$/)?.[1] ?? null;
@@ -12,6 +12,7 @@ let card: CardView | null = null;
 let message: { text: string; bad: boolean } | null = null;
 let busy = false;
 let shown = "";
+let menuOpen = false;
 let scanning = false;
 let pushKey = "";
 let texts: PlayerResponse["texts"] | null = null;
@@ -76,6 +77,7 @@ function nextScan() {
   // Zo laat herladen hetzelfde kaartje zien
   history.replaceState(null, "", `/k/${cardCode}`);
   card = null;
+  menuOpen = false;
   void call("scan", { code: cardCode }).then(() => scrollTo({ top: 0 }));
 }
 
@@ -117,7 +119,7 @@ async function startScanning(byHand: boolean) {
 async function refresh() {
   if (busy || document.hidden || !token() || !me) return;
   if (document.activeElement?.matches("select") || document.querySelector("select[data-touched]")) return;
-  if ([...document.querySelectorAll("input")].some((i) => i.value !== "")) return;
+  if ([...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((i) => i.value !== "")) return;
   busy = true;
   try {
     const r = await post<PlayerResponse>("me", token());
@@ -145,7 +147,7 @@ const factList = (facts: { label: string; value: string }[]) =>
 
 // ---------- niet aangemeld ----------
 
-function welcome(): HTMLElement[] {
+function welcome(): (HTMLElement | false)[] {
   const joinable = card?.kind === "game";
   return [
     h("section", { class: "hero" },
@@ -154,6 +156,7 @@ function welcome(): HTMLElement[] {
         ? texts?.intro ?? ""
         : "Scan de gamekaart bij de deur om mee te spelen."),
       joinable && form("Je naam", "Meld je aan", { name: "naam", maxlength: "20" }, (name) => void call("join", { code: cardCode, name }, true))),
+    !joinable && iphoneNote(null),
     h("details", { class: "panel", open: isInstalled() },
       h("summary", {}, "Ik deed al mee"),
       form("Herstelcode", "Ga verder", { name: "herstelcode", maxlength: "10", autocapitalize: "characters" },
@@ -166,7 +169,7 @@ function welcome(): HTMLElement[] {
 const atPlace = (body: object) => void call("place", { code: cardCode, ...body });
 const chips = (n: number) => (n === 1 ? "1 fiche" : `${n} fiches`);
 
-/** De bezoekerslijst en je eigen spoor; gelijk op elke locatie en bij de kluis */
+/** De bezoekerslijst en je eigen spoor; gelijk op elke locatie */
 function traces(visitors: Visitor[], trace: Trace): HTMLElement {
   return h("div", { class: "traces" },
     h("h3", {}, "Wie was hier"),
@@ -212,6 +215,18 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
   }
   if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
     h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
+  if (c.action === "lockers") body.push(
+    button("Bekijk mijn kluisje", () => { card = null; message = null; render(); document.querySelector("#identity")?.scrollIntoView(); }),
+    h("h3", {}, "Of breek in bij"),
+    c.lockers.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
+      : h("div", { class: "answers" }, ...c.lockers.map((p) => button(p.name, () => void call("locker", { code: cardCode, target: p.id }), "quiet"))));
+  if (c.action === "guestbook") {
+    const text = h("textarea", { rows: "4", maxlength: "500", required: true });
+    body.push(
+      h("form", { submit: (e) => { e.preventDefault(); void call("book", { code: cardCode, text: text.value }); } },
+        h("label", {}, "Jouw berichtje", text), h("button", { type: "submit" }, "Schrijf in het gastenboek")),
+      ...c.book.map((b) => h("p", { class: "note" }, h("strong", {}, b.name), " ", h("small", {}, dayAndTime(b.at)), "\n", b.text)));
+  }
   if (c.trace) body.push(traces(c.visitors, c.trace));
   return h("section", { class: "panel scan" }, h("h2", {}, c.name), ...body.filter((b): b is Node | string => !!b));
 }
@@ -224,6 +239,12 @@ function cardPanel(c: CardView): HTMLElement | null {
   switch (c.kind) {
     case "game": return null;
     case "ownPass": return panel("Dit is jouw pas", h("p", {}, "Laat hem alleen scannen door wie je juiste codenaam noemt."));
+    case "door": return c.present
+      ? panel("Ga je naar huis?",
+        h("p", {}, "Meld je hier af. Je pas komt vrij en niemand krijgt nog een missie over jou."),
+        h("button", { type: "button", click: () => void call("leave", { code: cardCode }) }, "Ja, meld me af"),
+        h("p", { class: "small" }, "Alleen even naar buiten? Dan hoef je niets te doen."))
+      : panel("Tot de volgende keer", h("p", {}, "Je bent afgemeld. Blijf je toch nog even, tik dan hieronder op “Ik doe weer mee” en pak een vrije pas."));
     case "unclaimed": return panel(`Vrije pas, nummer ${c.number}`,
       c.alreadyHasOne
         ? h("p", {}, "Je hebt al een pas. Deze is voor iemand anders.")
@@ -236,29 +257,21 @@ function cardPanel(c: CardView): HTMLElement | null {
           : c.blockedUntil ? wait(c.blockedUntil)
           : form("Welke codenaam noemde je?", "Haal de informatie op", { name: "codenaam", maxlength: "40" },
             (codename) => void call("pass", { code: cardCode, codename })));
-    case "vault":
-      return panel("De kluis",
-        h("button", { type: "button", click: () => { card = null; message = null; render(); document.querySelector("#account")?.scrollIntoView(); } }, "Bekijk mijn account"),
-        h("h3", {}, "Of breek in bij"),
-        c.accounts.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
-          : h("div", { class: "answers" }, ...c.accounts.map((a) =>
-            h("button", { type: "button", class: "quiet", click: () => void call("account", { code: cardCode, target: a.id }) }, a.name))),
-        c.trace && traces(c.visitors, c.trace));
     case "place": return placePanel(c);
     case "toast": return panel(`De pas van ${c.owner}`, h("p", {}, c.left === 0
       ? "Proost! Dat waren er drie."
       : `Geteld. Scan binnen 2 minuten nog ${c.left === 1 ? "1 pas" : `${c.left} passen`}.`));
-    case "account": {
-      const back = h("button", { type: "button", class: "quiet", click: () => void call("scan", { code: cardCode }) }, "Terug naar de kluis");
-      if (c.codename) return panel(`Het account van ${c.owner}`, h("p", {}, "Codenaam:"), h("p", { class: "codename" }, c.codename), back);
-      return panel(`Het account van ${c.owner}`,
+    case "locker": {
+      const back = h("button", { type: "button", class: "quiet", click: () => void call("scan", { code: cardCode }) }, "Terug naar de kluisjes");
+      if (c.codename) return panel(`Het kluisje van ${c.owner}`, h("p", {}, "Er ligt een kaartje in met de codenaam:"), h("p", { class: "codename" }, c.codename), back);
+      return panel(`Het kluisje van ${c.owner}`,
         ...(c.blockedUntil ? [wait(c.blockedUntil)] : [
           h("p", {}, c.question),
           h("p", { class: "small" }, "Een fout antwoord verraadt je. Weet je het niet, loop dan rustig weg."),
           h("div", { class: "answers" }, ...c.options.map((answer) =>
-            h("button", { type: "button", class: "quiet", click: () => void call("vault", { code: cardCode, target: c.id, answer }) }, answer))),
+            h("button", { type: "button", class: "quiet", click: () => void call("crack", { code: cardCode, target: c.id, answer }) }, answer))),
         ]),
-        c.canPick && h("button", { type: "button", click: () => void call("vault", { code: cardCode, target: c.id, picklock: true }) }, "Gebruik je loper"),
+        c.canPick && h("button", { type: "button", click: () => void call("crack", { code: cardCode, target: c.id, picklock: true }) }, "Gebruik je loper"),
         back);
     }
     case "secret": return panel(c.first ? "Geheime kaart gevonden" : "Geheime kaart", c.story && h("p", { class: "hint story" }, c.story), h("p", {}, c.found));
@@ -272,6 +285,41 @@ const MISSIONS: Record<MissionView["type"], string> = {
   regular: "Word stamgast", shadow: "Schaduw", word: "Ontlok het wachtwoord", toast: "Breng een toost uit",
 };
 
+const STATUS: Record<MissionStatus, string> = {
+  new: "Nieuw", busy: "Bezig", waiting: "Even wachten", late: "Bijna te laat", done: "Klaar", dropped: "Weggegooid",
+};
+const bar = (title: string, status: MissionStatus) =>
+  [h("h2", {}, title), h("span", { class: "status" }, STATUS[status])];
+
+/** Ingeklapte missies, onthouden op deze telefoon */
+const FOLDED = "nfcworld.ingeklapt";
+const folded = new Set<string>(JSON.parse(localStorage.getItem(FOLDED) ?? "[]") as string[]);
+function folder(id: string, title: string, status: MissionStatus, body: (Node | string | null | false)[]): HTMLElement {
+  const el = h("details", {
+    class: "panel mission", open: !folded.has(id),
+    toggle: () => {
+      if (el.open === !folded.has(id)) return;
+      if (el.open) folded.delete(id);
+      else folded.add(id);
+      localStorage.setItem(FOLDED, JSON.stringify([...folded].slice(-100)));
+    },
+  }, h("summary", { class: `bar ${status}` }, ...bar(title, status)), ...body);
+  return el;
+}
+
+/** Waar een missie over ging, in één zin */
+function aim(m: MissionView): string {
+  switch (m.type) {
+    case "contact": return `Vind de agent met codenaam ${m.codename} en scan de pas.`;
+    case "intercept": return `Achterhaal de codenaam van ${m.contactName} en scan de pas.`;
+    case "regular": return `Sta tegelijk in de bezoekerslijst van ${(m.places ?? []).map((p) => p.name).join(", ")}.`;
+    case "shadow": return `Ontdek waar ${m.contactName} het laatst was.`;
+    case "word": return `Laat ${m.contactName} het woord “${m.word}” zeggen.`;
+    case "toast": return `Proost met drie gasten op ${m.word}.`;
+    case "search": return `Zoek de verstopte kaart. ${m.place}`;
+  }
+}
+
 function missionPanel(m: MissionView): HTMLElement {
   const body: (Node | string | null | false)[] = [];
   if (m.type === "contact") {
@@ -283,7 +331,7 @@ function missionPanel(m: MissionView): HTMLElement {
   } else if (m.type === "intercept") {
     body.push(
       h("p", {}, h("strong", {}, m.contactName ?? ""), " geeft vanavond informatie door. Achterhaal de codenaam, spreek diegene ermee aan en scan de pas. Alleen de eerste krijgt de informatie."),
-      h("p", { class: "small" }, "Je vindt de codenaam door in de kluis in te breken op het account.",
+      h("p", { class: "small" }, m.breakInAt && `De codenaam ligt in het kluisje van ${m.contactName}. Je vindt het hier: ${m.breakInAt}.`,
         me!.guests.length > 2 && " Misschien kent een andere gast hem ook."),
       ...m.hints.map((t) => h("p", { class: "hint" }, t)),
       m.facts.length > 0 && factList(m.facts));
@@ -313,9 +361,11 @@ function missionPanel(m: MissionView): HTMLElement {
     body.push(h("p", {}, "Ergens in huis ligt een kaart verstopt. Je aanwijzing:"), h("p", { class: "hint" }, m.place ?? ""));
   }
   if (m.nextHintAt) body.push(h("p", { class: "small" }, `Lukt het niet? Om ${clock(m.nextHintAt)} staat hier een extra hint.`));
-  if (m.canReportGone) body.push(confirmButton(m.type === "contact" || m.type === "intercept" ? "Contact is weg" : "Geef me een andere missie", "Zeker weten? Dit kan één keer", () => void call("gone", { id: m.id }, true)));
-  return h("section", { class: "panel mission" }, h("h2", {}, MISSIONS[m.type]), ...body,
-    m.from && h("p", { class: "small" }, `Ondertekend door ${m.from}`));
+  body.push(m.from && h("p", { class: "small" }, `Ondertekend door ${m.from}`),
+    h("div", { class: "buttons" },
+      h("button", { type: "button", class: "quiet", click: () => void call("drop", { id: m.id }, true) }, "Gooi weg"),
+      m.canReportGone && confirmButton(m.type === "contact" || m.type === "intercept" ? "Contact is weg" : "Geef me een andere missie", "Zeker weten? Dit kan één keer", () => void call("gone", { id: m.id }, true))));
+  return folder(m.id, MISSIONS[m.type], m.status, body);
 }
 
 function missions(v: MeView): HTMLElement[] {
@@ -331,8 +381,7 @@ function missions(v: MeView): HTMLElement[] {
 function taskPanel(t: MeView["tasks"][number]): HTMLElement {
   const send = (who: string | null) => void call("seen", { id: t.id, who }, true);
   const who = h("select", { required: true }, h("option", { value: "" }, "Kies een naam"), ...t.people.map((p) => h("option", { value: p.id }, p.name)));
-  return h("section", { class: "panel mission" },
-    h("h2", {}, t.kind === "go" ? "Opdracht" : "Hou je ogen open"),
+  return folder(t.id, t.kind === "go" ? "Opdracht" : "Hou je ogen open", t.status, [
     h("p", { class: "story" }, t.text),
     t.kind === "go"
       ? h("p", { class: "hint" }, "Scan ", h("strong", {}, t.place), " vóór ", h("strong", {}, clock(t.until)), ".")
@@ -342,7 +391,9 @@ function taskPanel(t: MeView["tasks"][number]): HTMLElement {
       h("button", { type: "submit" }, "Geef deze naam door"),
       t.over && h("button", { type: "button", class: "quiet", click: () => send(null) }, "Er kwam niemand"),
       h("p", { class: "small" }, "Je mag één keer antwoorden.")),
-    h("p", { class: "small" }, `Ondertekend door ${t.from}`));
+    h("p", { class: "small" }, `Ondertekend door ${t.from}`),
+    confirmButton("Gooi weg", "Zeker weten? Dit kan niet terug", () => void call("dropTask", { id: t.id }, true)),
+  ]);
 }
 
 const talkPanel = () => h("section", { class: "panel todo" }, h("h2", {}, "De dossiers zijn open"),
@@ -376,8 +427,9 @@ function home(v: MeView): (HTMLElement | false | null)[] {
   return [
     v.talk && talkPanel(),
     ...v.tasks.map(taskPanel),
-    notifyPanel(v.recovery, () => void enableNotifications()),
-    !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
+    iphoneNote(v),
+    notifyState() === "ask" && notifyPanel(v.recovery, v.reachable, () => void enableNotifications()),
+    v.present && !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een pas"),
       h("p", {}, "Scan bij de deur een vrije pas.")),
     ...v.confirm.map((c) => h("section", { class: "panel todo" }, h("h2", {}, `Een vraag van ${texts?.sender}`),
       h("p", {}, `Heb je tegen ${c.name} het woord “${c.word}” gezegd?`),
@@ -387,44 +439,69 @@ function home(v: MeView): (HTMLElement | false | null)[] {
     v.pings.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten"),
       h("ul", { class: "log" }, ...v.pings.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text, p.from && h("span", { class: "small" }, ` (${p.from})`))))),
     ...missions(v),
-    h("section", { class: "panel identity", id: "account" },
+    h("section", { class: "panel identity", id: "identity" },
       h("h2", {}, "Jouw geheime identiteit"),
       h("p", { class: "codename" }, v.codename),
       factList(v.cover),
       h("p", { class: "small" }, "Noemt iemand je juiste codenaam? Dan laat je je pas scannen. Je houdt deze naam de hele avond. Over jezelf mag je ontwijken, maar niet liegen. Over anderen mag je alles zeggen.")),
     h("section", { class: "panel" }, h("h2", {}, "Jouw dossier"),
-      v.known.length + v.notes.length + v.picklocks + v.disguises + v.finished.length === 0 && h("p", {}, "Nog leeg. Verdacht leeg."),
+      v.known.length + v.notes.length + v.picklocks + v.disguises === 0 && h("p", {}, "Nog leeg. Verdacht leeg."),
       h("ul", {},
         v.picklocks > 0 && h("li", {}, v.picklocks === 1 ? "1 loper" : `${v.picklocks} lopers`),
         v.disguises > 0 && h("li", {}, `${v.disguises === 1 ? "1 vermomming" : `${v.disguises} vermommingen`}, voor je volgende bezoek`),
         ...v.known.map((k) => h("li", {}, `${k.name} is `, h("strong", {}, k.codename), ".")),
-        ...v.notes.map((n) => h("li", { class: "story" }, n))),
-      v.finished.length > 0 && h("h3", {}, "Afgerond"),
-      v.finished.length > 0 && h("ul", {}, ...v.finished.map((m) => h("li", {}, MISSIONS[m.type], m.note && `. ${m.note}`)))),
+        ...v.notes.map((n) => h("li", { class: "story" }, n)))),
     v.log.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Logboek"),
       h("ul", { class: "log" }, ...v.log.map((l) => h("li", {}, h("time", {}, clock(l.at)), " ", l.text)))),
     h("section", { class: "panel" }, h("h2", {}, "Op het feest"), h("p", {}, v.guests.join(", "))),
-    h("details", { class: "panel" }, h("summary", {}, "Herstelcode en afmelden"),
-      h("p", {}, "Andere telefoon of browser? Vul daar deze code in: ", h("strong", {}, v.recovery)),
-      v.present && confirmButton("Ik ga naar huis", "Zeker weten?", () => void call("present", { present: false }))),
   ];
+}
+
+/** Alles wat je tijdens het spelen niet steeds hoeft te zien */
+function menu(v: MeView): (HTMLElement | false | null)[] {
+  const state = notifyState();
+  const old = (title: string, status: MissionStatus, ...body: (Node | string | null | false)[]) =>
+    h("section", { class: "panel mission" }, h("div", { class: `bar ${status}` }, ...bar(title, status)), ...body);
+  return [
+    h("button", { type: "button", click: () => showMenu(false) }, "Terug naar het spel"),
+    h("h2", {}, "Weggegooide missies"),
+    v.dropped.length === 0 && h("p", { class: "small" }, "Nog niets weggegooid."),
+    ...v.dropped.map((m) => old(MISSIONS[m.type], m.status, h("p", {}, aim(m)),
+      h("button", { type: "button", click: () => { menuOpen = false; void call("resume", { id: m.id }, true); } }, "Toch doen"))),
+    h("h2", {}, "Afgeronde missies"),
+    v.finished.length === 0 && h("p", { class: "small" }, "Nog niets afgerond."),
+    ...v.finished.map((m) => old(MISSIONS[m.type], "done", m.note && h("p", {}, m.note))),
+    state === "on" ? h("p", { class: "small" }, "Meldingen staan aan.") : notifyPanel(v.recovery, v.reachable, () => void enableNotifications()),
+    h("section", { class: "panel" }, h("h2", {}, "Herstelcode"),
+      h("p", {}, "Andere telefoon of browser? Vul daar deze code in: ", h("strong", {}, v.recovery)),
+      v.present && confirmButton("Ik ga naar huis", "Zeker weten?", () => { menuOpen = false; void call("present", { present: false }); })),
+  ];
+}
+
+function showMenu(open: boolean) {
+  menuOpen = open;
+  render();
+  scrollTo({ top: 0 });
 }
 
 function render() {
   // Niet opnieuw tekenen als er niets veranderd is: scheelt springende knoppen
-  const state = JSON.stringify([me, texts, card, message, scanning, notifyState(), loadKit()]);
+  const state = JSON.stringify([me, texts, card, message, scanning, menuOpen, notifyState(), loadKit()]);
   if (state === shown) return;
   shown = state;
   $("#status").textContent = me?.name ?? "";
   $("#score").textContent = me && me.chips !== null ? chips(me.chips) : "";
-  const parts = me ? [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "game" && scanControl()];
-  const bar = testBar();
+  if (!me) menuOpen = false;
+  $("#menu").hidden = !me || menuOpen;
+  const parts = me ? menuOpen ? menu(me) : [card && cardPanel(card), scanControl(), ...home(me)] : [...welcome(), card?.kind !== "game" && scanControl()];
+  const testing = testBar();
   $("#app").replaceChildren(
-    ...(bar ? [bar] : []),
+    ...(testing ? [testing] : []),
     ...(message ? [h("p", { class: message.bad ? "message bad" : "message", role: "status" }, message.text)] : []),
     ...parts.filter((p): p is HTMLElement => !!p));
 }
 
+$("#menu").addEventListener("click", () => showMenu(true));
 showVersion();
 void call(cardCode ? "scan" : "me", cardCode ? { code: cardCode } : {}).then(() => {
   // Een onbekend kaartje mag je eigen pagina niet verbergen

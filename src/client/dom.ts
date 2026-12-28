@@ -27,6 +27,9 @@ export const showVersion = () => { $("#version").textContent = `Versie ${__VERSI
 export const clock = (t: number) =>
   new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 
+export const dayAndTime = (t: number) =>
+  new Date(t).toLocaleString("nl-NL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
 export async function post<T>(path: string, token: string | null, body: object = {}): Promise<T> {
   let res: Response;
   try {

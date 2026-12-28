@@ -19,6 +19,8 @@ const MAX_RUNS = 10;
 const KEEP_RUNS = 20;
 /** Zo lang mag je na het opletten nog doorgeven wie je zag */
 const REPORT_TIME = 5 * MINUTE;
+/** Zoveel tijd over heet bijna te laat */
+const LATE_AT = 2 * MINUTE;
 
 export interface EventStep {
   /** Speler 1 tot 4 van dit event; 0 is iedereen, alleen bij een bericht */
@@ -44,6 +46,8 @@ export interface RunStep extends EventStep {
   doneAt: number;
   /** Bij opletten: wie er in die tijd scande */
   seen: string[];
+  /** Wie deze opdracht weggooide */
+  passed?: string[];
 }
 /** Een gestart event. Een kopie, dus aanpassen in beheer verandert niets aan wat al loopt. */
 export interface Run {
@@ -225,7 +229,12 @@ function openStep(w: WorldState, game: Game, run: Run, step: RunStep, ctx: Ctx) 
     pushPing(game, { text: step.text, to: step.playerId ? [step.playerId] : undefined }, ctx);
     return;
   }
-  Object.assign(step, { state: "open", until: ctx.now + step.minutes * MINUTE });
+  hand(w, game, step, ctx);
+}
+
+/** Geeft een stap aan de gekozen speler; de tijd begint dan te lopen */
+function hand(w: WorldState, game: Game, step: RunStep, ctx: Ctx) {
+  Object.assign(step, { state: "open", openedAt: ctx.now, until: ctx.now + step.minutes * MINUTE, seen: [] });
   // Op het vergrendelscherm staat niet wat de opdracht is, want er kijkt vast iemand mee
   pushPing(game, { text: textOf(w, "mission"), to: [step.playerId!], hidden: true }, ctx);
 }
@@ -309,11 +318,36 @@ export function reportSeen(w: WorldState, player: Player, id: string, who: strin
   return message;
 }
 
+/** Weggooien. Een ander neemt de opdracht over, zodat het event niet stilvalt. */
+export function dropTask(w: WorldState, player: Player, id: string, ctx: Ctx): string {
+  const game = needGame(w);
+  releasePings(w, ctx);
+  const run = game.runs.find((r) => r.steps.some((s) => s.id === id));
+  const step = run?.steps.find((s) => s.id === id);
+  if (!run || !step || step.state !== "open" || step.playerId !== player.id) throw new GameError("Deze opdracht is al klaar.");
+  addLog(player, `Weggegooid: ${step.text}`, ctx);
+  (step.passed ??= []).push(player.id);
+  // Is de tijd om, dan valt er voor een ander niets meer te zien
+  const next = ctx.now >= step.until ? undefined
+    : choosePeople(game, game.players.length, ctx).find((p) => !run.people.includes(p) && !step.passed!.includes(p));
+  if (next) {
+    run.people[(step.role - 1) % run.people.length] = next;
+    step.playerId = next;
+    hand(w, game, step, ctx);
+  } else {
+    step.state = "failed";
+    if (step.kind === "watch") unseen(w, game, run, step, null, ctx);
+  }
+  releasePings(w, ctx);
+  return "Weggegooid. Je leest de opdracht terug in je logboek.";
+}
+
 // ---------- weergaven ----------
 
 export const tasksOf = (w: WorldState, game: Game, player: Player, ctx: Ctx): TaskView[] =>
   game.runs.flatMap((r) => r.steps).filter((s) => s.state === "open" && s.playerId === player.id && ctx.now < deadline(s)).reverse()
     .map((s) => ({
+      status: s.until - ctx.now <= LATE_AT ? "late" as const : ctx.now - s.openedAt < MINUTE ? "new" as const : "busy" as const,
       id: s.id, kind: s.kind as TaskView["kind"], text: s.text, place: inSentence(labelOf(w, s)), from: s.from, until: s.until, over: ctx.now >= s.until,
       people: s.kind !== "watch" ? [] : game.players.filter((p) => p.present && p.id !== player.id)
         .map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),

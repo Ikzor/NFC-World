@@ -68,7 +68,7 @@ describe("berichten", () => {
     let n = 0;
     const ctx: Ctx = { now: 1_000_000, rand: () => (n = (n * 16807 + 11) % 2147483647) / 2147483647 };
     const w = emptyWorld();
-    admin.createSet(w, 3, ctx);
+    admin.createSet(w, ctx);
     admin.newGame(w, 10, ctx);
     const door = w.cards.find((c) => c.kind === "game")!.code;
     const players = ["A", "B", "C"].map((name) => join(w, door, name, ctx));
@@ -91,6 +91,7 @@ describe("berichten", () => {
     recordPush(w, jobs[1]!.pingId, "https://push/1", "gone");
     expect(admin.view(w, ctx).game!.pings[0]).toMatchObject({ reached: 1, failed: 1, waiting: 0 });
     expect(admin.view(w, ctx).game!.players.map((p) => p.reachable)).toEqual([true, false, true]);
+    expect(w.game!.players.map((p) => meView(w, p, ctx).reachable)).toEqual([true, false, true]);
     expect(nextPing(w, ctx.now)).toBe(null);
   });
 
