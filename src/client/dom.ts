@@ -14,6 +14,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
+/** Wat waar is, zonder de lege plekken */
+export const some = <T>(...list: (T | null | false | undefined)[]): T[] => list.filter((x): x is T => !!x);
+
 export const $ = (selector: string): HTMLElement => {
   const el = document.querySelector<HTMLElement>(selector);
   if (!el) throw new Error(`${selector} ontbreekt`);
@@ -22,7 +25,7 @@ export const $ = (selector: string): HTMLElement => {
 
 /** Ingevuld door build.mjs */
 declare const __VERSION__: string;
-export const showVersion = () => { $("#version").textContent = `Versie ${__VERSION__}`; };
+export const VERSION = `Versie ${__VERSION__}`;
 
 export const clock = (t: number) =>
   new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
@@ -30,20 +33,25 @@ export const clock = (t: number) =>
 export const dayAndTime = (t: number) =>
   new Date(t).toLocaleString("nl-NL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
-export async function post<T>(path: string, token: string | null, body: object = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api/${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError(0, "Geen verbinding. Controleer je internet.");
-  }
-  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !data) throw new ApiError(res.status, data?.error ?? "De server antwoordt niet goed.");
-  return data;
+export type Answer = { status: number; data: unknown };
+/** as: de beheerder speelt als deze speler */
+type Transport = (path: string, token: string | null, body: object, as: string | null) => Promise<Answer>;
+
+let transport: Transport = async (path, token, body, as) => {
+  const res = await fetch(`/api/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(as ? { "x-als": as } : {}) },
+    body: JSON.stringify(body),
+  }).catch(() => { throw new ApiError(0, "Geen verbinding. Controleer je internet."); });
+  return { status: res.status, data: await res.json().catch(() => null) };
+};
+/** De proefversie heeft geen server en antwoordt zelf */
+export const useTransport = (t: Transport) => { transport = t; };
+
+export async function post<T>(path: string, token: string | null, body: object = {}, as: string | null = null): Promise<T> {
+  const { status, data } = await transport(path, token, body, as);
+  if (status !== 200 || !data) throw new ApiError(status, (data as { error?: string } | null)?.error ?? "De server antwoordt niet goed.");
+  return data as T;
 }
 
 export class ApiError extends Error {

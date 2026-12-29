@@ -67,9 +67,9 @@ describe("berichten", () => {
   function setup() {
     let n = 0;
     const ctx: Ctx = { now: 1_000_000, rand: () => (n = (n * 16807 + 11) % 2147483647) / 2147483647 };
-    const w = emptyWorld();
+    const w = { ...emptyWorld(), every: 0 };
     admin.createSet(w, ctx);
-    admin.newGame(w, 10, ctx);
+    admin.newGame(w, ctx);
     const door = w.cards.find((c) => c.kind === "game")!.code;
     const players = ["A", "B", "C"].map((name) => join(w, door, name, ctx));
     players.forEach((p, i) => subscribePush(w, p, { ...RFC.sub, endpoint: `https://push/${i}` }));
@@ -81,7 +81,7 @@ describe("berichten", () => {
     setPresent(w, players[2]!, false, ctx);
     admin.addPing(w, { kind: "text", text: " Hoi ", at: null, repeat: null }, ctx);
     expect(nextPing(w, ctx.now)).toBe(ctx.now);
-    expect(meView(w, players[2]!, ctx).pings).toMatchObject([{ text: "Hoi" }]);
+    expect(meView(w, players[2]!, ctx).messages).toMatchObject([{ text: "Hoi" }]);
     const first = takePushes(w, 1);
     expect(nextPing(w, ctx.now)).toBe(ctx.now);
     const jobs = [...first, ...takePushes(w, 40)];
@@ -102,8 +102,8 @@ describe("berichten", () => {
     expect(nextPing(w, ctx.now)).toBe(ctx.now + 2 * MIN);
     ctx.now += 3 * MIN;
     releasePings(w, ctx);
-    expect(meView(w, players[0]!, ctx).pings.map((p) => p.text)).toEqual(["Eerder"]);
-    admin.newGame(w, 10, ctx);
+    expect(meView(w, players[0]!, ctx).messages.map((p) => p.text)).toEqual(["Eerder"]);
+    admin.newGame(w, ctx);
     expect(w.game!.pings.map((p) => p.text)).toEqual(["Later"]);
     admin.deletePing(w, w.game!.pings[0]!.id);
     expect(nextPing(w, ctx.now)).toBe(null);

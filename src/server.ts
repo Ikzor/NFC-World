@@ -1,12 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
-import {
-  actAtPlace, admin, answerPass, answerShadow, claimCard, claimWord, confirmWord, crackLocker, dropMission, emptyWorld, GameError, join, leave, meView, nextPing, openLocker, publicTexts, recordPush, recover, releasePings, reportGone, resumeMission, scan,
-  setPresent, subscribePush, takePushes, toastWith, upgrade, type CardKind, type Ctx, type PlaceMove, type Player, type WorldState, writeInBook,
-} from "./game/engine";
-import { dropTask, reportSeen } from "./game/events";
-import { newVapidKeys, sendPush, validSub, vapidHeader, type VapidKeys } from "./push";
-import type { AdminView, CardView, PlayerResponse } from "./game/views";
+import { adminAction, HttpError, playerAction, str, type Body } from "./api";
+import { emptyWorld, GameError, nextPing, publicTexts, recordPush, releasePings, takePushes, upgrade, type Ctx, type WorldState } from "./game/engine";
+import { newVapidKeys, sendPush, vapidHeader, type VapidKeys } from "./push";
 
 interface Env {
   WORLD: DurableObjectNamespace<World>;
@@ -22,36 +18,6 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-class HttpError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
-
-type Body = Record<string, unknown>;
-const str = (b: Body, k: string): string => {
-  const v = b[k];
-  if (typeof v !== "string" || v.length > 500) throw new HttpError(400, "Ongeldige invoer.");
-  return v;
-};
-const num = (b: Body, k: string): number => {
-  const v = b[k];
-  if (typeof v !== "number") throw new HttpError(400, "Ongeldige invoer.");
-  return v;
-};
-function placeMove(b: Body): PlaceMove {
-  const what = str(b, "what");
-  switch (what) {
-    case "use": case "wipe": case "collect": return { what };
-    case "letter": return { what, sentence: str(b, "sentence"), about: str(b, "about") };
-    case "peek": return { what, place: str(b, "place") };
-    case "bet": {
-      const color = str(b, "color");
-      if (color === "rood" || color === "zwart") return { what, color };
-    }
-  }
-  throw new HttpError(400, "Onbekende actie.");
-}
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 const rules = (): Ctx => ({ now: Date.now(), rand: secureRandom });
 
@@ -139,17 +105,20 @@ export class World extends DurableObject<Env> {
       const world = upgrade(stored, ctx);
       // Een late wekker mag niemand extra tijd geven
       releasePings(world, ctx);
-      const result = path.startsWith("/api/admin/")
-        ? this.adminAction(path.slice(11), body, token, world, ctx)
-        : this.playerAction(path.slice(5), body, token, ip, world, ctx);
+      const forAdmin = path.startsWith("/api/admin/");
+      // Met de sleutel van beheer mag je als elke speler meedoen
+      const as = request.headers.get("x-als");
+      if (forAdmin || as) this.checkAdmin(token);
+      const result = forAdmin ? adminAction(path.slice(11), body, world, ctx)
+        : path === "/api/recover" ? this.limited(ip, () => playerAction("recover", body, { token }, world, ctx))
+        : playerAction(path.slice(5), body, as ? { as } : { token }, world, ctx);
       const changed = JSON.stringify(world) !== before;
       if (changed) this.ctx.storage.kv.put("world", world);
-      const planned = ["addPing", "deletePing", "newGame", "setTalk", "startEvent", "stopRun"].some((a) => path === `/api/admin/${a}`);
       // Pushdiensten willen weten van welke site een melding komt
-      if (planned) this.ctx.storage.kv.put("origin", origin);
-      // Een scan kan de volgende stap van een event openen
-      if (planned || (changed && nextPing(world, ctx.now) !== null)) await this.planPings(world);
-      return Response.json(path.startsWith("/api/admin/") ? result : { ...result, pushKey: publicKey, texts: publicTexts(world) }, { headers: { "cache-control": "no-store" } });
+      if (forAdmin && changed && this.ctx.storage.kv.get("origin") !== origin) this.ctx.storage.kv.put("origin", origin);
+      // Bijna alles kan een nieuw tijdstip opleveren: een opdracht met een eindtijd, of een bericht
+      if (changed) await this.planPings(world);
+      return Response.json(forAdmin ? result : { ...result, pushKey: publicKey, texts: publicTexts(world) }, { headers: { "cache-control": "no-store" } });
     } catch (e) {
       if (e instanceof GameError) return Response.json({ error: e.message }, { status: 409 });
       if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
@@ -169,6 +138,21 @@ export class World extends DurableObject<Env> {
     this.failures.set(ip, f);
   }
 
+  private checkAdmin(token: string) {
+    const sessions = this.ctx.storage.kv.get<string[]>("adminSessions") ?? [];
+    if (!token || !sessions.includes(token)) throw new HttpError(401, "Log opnieuw in.");
+  }
+  /** Raden wordt na een aantal pogingen geblokkeerd */
+  private limited<T>(ip: string, attempt: () => T): T {
+    this.checkAttempts(ip);
+    try {
+      return attempt();
+    } catch (e) {
+      this.countFailure(ip);
+      throw e;
+    }
+  }
+
   private async login(body: Body, ip: string): Promise<{ token: string }> {
     const expected = this.env.ADMIN_PASSWORD;
     if (!expected) throw new HttpError(503, "Er is nog geen beheerwachtwoord ingesteld (ADMIN_PASSWORD).");
@@ -183,133 +167,5 @@ export class World extends DurableObject<Env> {
     const sessions = this.ctx.storage.kv.get<string[]>("adminSessions") ?? [];
     this.ctx.storage.kv.put("adminSessions", [token, ...sessions].slice(0, 10));
     return { token };
-  }
-
-  private adminAction(action: string, b: Body, token: string, w: WorldState, ctx: Ctx): AdminView {
-    const sessions = this.ctx.storage.kv.get<string[]>("adminSessions") ?? [];
-    if (!token || !sessions.includes(token)) throw new HttpError(401, "Log opnieuw in.");
-    switch (action) {
-      case "state": break;
-      case "createSet": admin.createSet(w, ctx); break;
-      case "addCards": {
-        const kind = str(b, "kind");
-        if (!["pass", "secret"].includes(kind)) throw new HttpError(400, "Onbekend soort kaartje.");
-        admin.addCards(w, kind as CardKind, num(b, "count"), ctx);
-        break;
-      }
-      case "addPlaces": admin.addPlaces(w, ctx); break;
-      case "addPlace": admin.addPlace(w, str(b, "name"), str(b, "action"), ctx); break;
-      case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true, str(b, "story")); break;
-      case "deleteCard": admin.deleteCard(w, str(b, "code")); break;
-      case "setWritten": admin.setWritten(w, str(b, "code"), b.written === true); break;
-      case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content"), str(b, "story")); break;
-      case "setTexts": {
-        if (!b.texts || typeof b.texts !== "object") throw new HttpError(400, "Ongeldige invoer.");
-        admin.setTexts(w, b.texts as Record<string, unknown>);
-        break;
-      }
-      case "newGame": admin.newGame(w, num(b, "hintMinutes"), ctx); break;
-      case "addPing": {
-        const kind = str(b, "kind");
-        if (kind !== "text" && kind !== "mission" && kind !== "hint") throw new HttpError(400, "Onbekend soort bericht.");
-        const repeat = b.minutes === null ? null : { minutes: num(b, "minutes"), left: num(b, "times") };
-        admin.addPing(w, { kind, text: str(b, "text"), at: b.at === null ? null : num(b, "at"), repeat }, ctx);
-        break;
-      }
-      case "saveEvent": admin.saveEvent(w, b.id === null ? null : str(b, "id"), b.name, b.steps, ctx); break;
-      case "deleteEvent": admin.deleteEvent(w, str(b, "id")); break;
-      case "addEventExamples": admin.addEventExamples(w, ctx); break;
-      case "startEvent": admin.startEvent(w, str(b, "id"), ctx); break;
-      case "stopRun": admin.stopRun(w, str(b, "id")); break;
-      case "deletePing": admin.deletePing(w, str(b, "id")); break;
-      case "setTalk": admin.setTalk(w, b.talk === true); break;
-      case "setPresent": admin.setPresent(w, str(b, "id"), b.present === true, ctx); break;
-      case "releaseCards": admin.releaseCards(w, str(b, "id"), ctx); break;
-      case "addTesters": admin.addTesters(w, Number(b.count ?? 4), ctx); break;
-      case "setKnowsPlaces": admin.setKnowsPlaces(w, str(b, "id"), b.value === true); break;
-      default: throw new HttpError(404, "Onbekende actie.");
-    }
-    return admin.view(w, ctx);
-  }
-
-  private playerAction(action: string, b: Body, token: string, ip: string, w: WorldState, ctx: Ctx): Omit<PlayerResponse, "pushKey" | "texts"> {
-    const reply = (p: Player | null, card: CardView | null = null, message: string | null = null): Omit<PlayerResponse, "pushKey" | "texts"> =>
-      ({ me: p && meView(w, p, ctx), card, message });
-
-    if (action === "join") {
-      const p = join(w, str(b, "code"), str(b, "name"), ctx);
-      return { ...reply(p), token: p.token };
-    }
-    if (action === "recover") {
-      this.checkAttempts(ip);
-      try {
-        const p = recover(w, str(b, "recovery"));
-        return { ...reply(p), token: p.token };
-      } catch (e) {
-        this.countFailure(ip);
-        throw e;
-      }
-    }
-
-    const player = token ? w.game?.players.find((p) => p.token === token) ?? null : null;
-    if (action === "me") return reply(player);
-    if (!player) {
-      if (action !== "scan") throw new HttpError(401, "Meld je eerst aan met de gamekaart.");
-      // Alleen de gamekaart mag je zien zonder mee te doen
-      const card = w.cards.find((c) => c.code === str(b, "code"));
-      if (!card) throw new GameError("Dit kaartje hoort niet bij het spel.");
-      if (!w.game) throw new GameError("Er loopt nog geen spel. Vraag de gastheer of gastvrouw om er een te starten.");
-      return reply(null, card.kind === "game" ? { kind: "game" } : null);
-    }
-
-    switch (action) {
-      case "scan": return reply(player, scan(w, player, str(b, "code"), ctx));
-      case "claim": {
-        const message = claimCard(w, player, str(b, "code"));
-        return reply(player, scan(w, player, str(b, "code"), ctx), message);
-      }
-      case "pass": {
-        const message = answerPass(w, player, str(b, "code"), str(b, "codename"), ctx);
-        return reply(player, scan(w, player, str(b, "code"), ctx), message);
-      }
-      case "locker": return reply(player, openLocker(w, player, str(b, "code"), str(b, "target"), ctx));
-      case "crack": {
-        const attempt = b.picklock === true ? "picklock" as const : { answer: str(b, "answer") };
-        const message = crackLocker(w, player, str(b, "code"), str(b, "target"), attempt, ctx);
-        return reply(player, openLocker(w, player, str(b, "code"), str(b, "target"), ctx), message);
-      }
-      case "place": {
-        const { card, message } = actAtPlace(w, player, str(b, "code"), placeMove(b), ctx);
-        return reply(player, card, message);
-      }
-      case "book": {
-        const { card, message } = writeInBook(w, player, str(b, "code"), str(b, "text"), ctx);
-        return reply(player, card, message);
-      }
-      case "toast": {
-        const { card, message } = toastWith(w, player, str(b, "code"), ctx);
-        return reply(player, card, message);
-      }
-      case "push": {
-        const sub = { endpoint: str(b, "endpoint"), p256dh: str(b, "p256dh"), auth: str(b, "auth") };
-        if (!validSub(sub)) throw new GameError("Meldingen werken niet in deze browser. Berichten komen wel op deze pagina.");
-        subscribePush(w, player, sub);
-        return reply(player);
-      }
-      case "word": return reply(player, null, claimWord(w, player, str(b, "id")));
-      case "confirm": return reply(player, null, confirmWord(w, player, str(b, "id"), b.yes === true, ctx));
-      case "shadow": return reply(player, null, answerShadow(w, player, str(b, "id"), str(b, "code"), ctx));
-      case "seen": return reply(player, null, reportSeen(w, player, str(b, "id"), b.who === null ? null : str(b, "who"), ctx));
-      case "leave": {
-        const message = leave(w, player, str(b, "code"), ctx);
-        return reply(player, scan(w, player, str(b, "code"), ctx), message);
-      }
-      case "drop": return reply(player, null, dropMission(w, player, str(b, "id")));
-      case "resume": return reply(player, null, resumeMission(w, player, str(b, "id"), ctx));
-      case "dropTask": return reply(player, null, dropTask(w, player, str(b, "id"), ctx));
-      case "gone": return reply(player, null, reportGone(w, player, str(b, "id"), ctx));
-      case "present": setPresent(w, player, b.present === true, ctx); return reply(player);
-      default: throw new HttpError(404, "Onbekende actie.");
-    }
   }
 }
