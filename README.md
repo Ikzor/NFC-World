@@ -3,7 +3,7 @@
 Feestspel vol geheim agenten, voor een avond met NFC-kaartjes. Spelers scannen kaartjes met hun eigen telefoon en spelen in de browser. Er is geen app nodig.
 
 - **Spelers:** scan de gamekaart, of open `/`.
-- **Beheer:** open `/beheer`. Daar maak en schrijf je kaartjes en stuur je iedereen een ping. Je ziet er geen codenamen, dus je kunt zelf meespelen.
+- **Beheer:** open `/beheer`. Daar regel je alles. Op de computer zie je alle kaartjes en spelers naast elkaar.
 
 ## Online zetten (Cloudflare, gratis plan)
 
@@ -19,13 +19,13 @@ De database zit in de Worker (een Durable Object met SQLite) en wordt vanzelf aa
 
 ## Kaartjes schrijven
 
-1. Tik in `/beheer` op **Maak de set**. Dat zijn 9 kaartjes: een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier passen. Hoeveel gasten er komen hoef je niet te weten. Zijn er meer dan vier, dan tik je op **5 passen erbij**, ook midden in een spel.
+1. Tik in `/beheer` op **Maak de set**. Dat zijn 9 kaartjes: een gamekaart, een uitlogkaart, de kluisjes, twee geheime kaarten en vier ID-kaarten. Hoeveel gasten er komen hoef je niet te weten. Zijn er meer dan vier, dan tik je op **5 ID-kaarten erbij**, ook midden in een spel.
 2. Tik op **Schrijf lege kaartjes** en volg de stappen. Schrijf met een pen op elk kaartje welk nummer het is.
 3. Vul bij elke geheime kaart een raadsel over de verstopplek in.
 
 Leegmaken kan ook, onder **Kaartjes leegmaken**:
 
-- **Gooi inactieve kaartjes leeg** controleert elk kaartje dat je scant en wist het meteen als het niet meedoet. Loopt er een spel, dan doen alle kaartjes in de lijst mee, ook vrije passen. Kaartjes die je uit de lijst hebt verwijderd, zijn altijd inactief. Kaartjes met iets anders erop blijven staan.
+- **Gooi inactieve kaartjes leeg** controleert elk kaartje dat je scant en wist het meteen als het niet meedoet. Loopt er een spel, dan doen alle kaartjes in de lijst mee, ook vrije ID-kaarten. Kaartjes die je uit de lijst hebt verwijderd, zijn altijd inactief. Kaartjes met iets anders erop blijven staan.
 - **Maak één kaartje leeg** wist elk kaartje, na een bevestiging.
 
 Goed om te weten:
@@ -33,7 +33,7 @@ Goed om te weten:
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
 - **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij een grote groep kun je onder **Eigen locatie toevoegen** een tweede plek met kluisjes maken. Iedereen houdt één kluisje, dat op beide plekken opengaat.
-- **De uitlogkaart** hang je bij de deur. Wie naar huis gaat, scant hem en bevestigt. De pas komt vrij voor een ander, en het spel houdt geen rekening meer met die gast.
+- **De uitlogkaart** hang je bij de deur. Wie naar huis gaat, scant hem en bevestigt. De ID-kaart komt vrij voor een ander, en het spel houdt geen rekening meer met die gast.
 - Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
 - Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
 - De kaartjes gaan niet op slot. Iedereen met een NFC-app kan ze overschrijven.
@@ -41,11 +41,7 @@ Goed om te weten:
 
 ## Met hoeveel mensen
 
-Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: missies, bezoekerslijsten en events kijken steeds naar wie er op dat moment is. Met 2 of 3 mensen is het een duel in plaats van een feest:
-
-- Met 2 spelers krijg je geen missie **Leg contact**, want er is maar één ander. Je breekt in om de codenaam van de ander te vinden.
-- **Breng een toost uit** komt pas vanaf 4 spelers.
-- Maak locaties en vul raadsels in bij de geheime kaarten. Zonder die twee is er na de eerste missieping weinig nieuws te doen.
+Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: het spel deelt alleen lijnen uit die passen bij wie er op dat moment is.
 
 ## Locaties, sporen en fiches
 
@@ -67,47 +63,55 @@ Voor elke locatie geldt:
 | Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
 | Kluisjes | Je eigen gegevens bekijken, of in het kluisje van een ander de codenaam vinden |
-| Gastenboek | Een berichtje achterlaten en die van anderen lezen. Het speelt niet mee: geen missies, sporen of fiches. Berichtjes blijven ook na een nieuw spel staan |
+| Gastenboek | Een berichtje achterlaten en die van anderen lezen. Het speelt niet mee: geen opdrachten, sporen of fiches. Berichtjes blijven ook na een nieuw spel staan |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 
+## Regie
+
+Onder **Regie** staat links elk kaartje: locaties, voorwerpen, ID-kaarten en geheime kaarten. In het midden staat de telefoon van een speler, rechts staat wie er is en wat er loopt.
+
+- Klik op een speler om die over te nemen, ook een echte gast. Je ziet dan precies wat die speler ziet.
+- Klik op een kaartje om het te scannen als die speler. Klik op spullen om ze te geven of af te pakken.
+- Laat een opdracht lukken of mislukken, stop een lijn, of deel met **Deel nu rond** meteen nieuwe lijnen uit.
+- **Groot openen** zet de speler op de hele pagina. Op je telefoon kun je zo met echte kaartjes testen als iemand anders.
+
+Is er nog niets, dan maakt **Zet alles klaar** alle kaartjes, een spel en vier testspelers. Begin een nieuw spel voordat je met echte gasten speelt.
+
+## Lijnen
+
+Een lijn is een groepje opdrachten die op elkaar aansluiten, met rollen voor verschillende spelers. Onder **Lijnen** pas je ze aan. Je typt direct op de kaart die de speler krijgt, en eronder staat in gewone zinnen wat er daarna gebeurt. Alles wordt vanzelf bewaard.
+
+- **Beginnen:** een lijn komt bij binnenkomst, wordt rondgedeeld, begint door een scan, of je start hem zelf.
+- **Opdrachten:** scannen, antwoorden of alleen lezen. Met tijd, pogingen en een grote klok als je wilt.
+- **En dan:** bij lukken, mislukken of elke keuze krijgt iemand een opdracht, spullen, een briefje, een fiche of een hint.
+- **In een tekst** wordt `{Doelwit}` de naam van die speler, `{codenaam Doelwit}` de codenaam, `{feit Doelwit}` iets uit de dekmantel en `{de bar}` de naam van die plek.
+- **Testen:** **Geef aan** zet een opdracht meteen bij de speler op de telefoon ernaast.
+
+Echte lijnen staan niet in deze code, want die is openbaar. Met **Laad lijnen uit een bestand** zet je ze in het spel, en met **Bewaar alles als bestand** maak je een reservekopie. Zet zo'n bestand nooit in deze repository; lokaal hoort het in `verhaal/`, die map slaat git over.
+
+Een lijn verwijst naar een plek, niet naar een kaartje. Welk kaartje bij welke plek hoort, kies je bij **Kaartjes** onder **Plekken in de lijnen**. Een lijn die nog niet af is, begint nooit vanzelf. Pas je een lijn aan, dan verandert er niets aan wat al loopt.
+
 ## Hoe een avond loopt
 
-Er zijn geen rondes, geen punten en geen einde. Zodra je een spel begint, is alles te ontdekken. Iedereen houdt de hele avond dezelfde codenaam.
+Er zijn geen rondes, geen punten en geen einde. Iedereen houdt de hele avond dezelfde codenaam. Bij binnenkomst krijg je een eerste lijn. Daarna komt er elk halfuur een nieuwe, tenzij je al 4 opdrachten hebt. Hoe vaak dat gebeurt, kies je onder **Spel**.
 
-De balk van een missie laat met kleur en een woord zien hoe die ervoor staat: geel is nieuw (de eerste 10 minuten), blauw is bezig, paars is even wachten op een ander of op de klok, rood is bijna te laat (alleen bij events, de laatste 2 minuten), groen is klaar en grijs is weggegooid. Tik op de balk om de missie in te klappen.
+De speler ziet één opdracht groot en de rest als balk. Kleur en woord zeggen hoe het ervoor staat. Een opdracht met een grote klok telt bovenaan af. Met **Gooi weg** is een opdracht mislukt, zodat de anderen verder kunnen. Oude opdrachten staan in het **Menu**. Wie twee uur niets van zich liet horen, krijgt geen nieuwe opdrachten.
 
-Met **Gooi weg** verdwijnt een missie zonder straf. In het **Menu** staan weggegooide en afgeronde missies, en met **Toch doen** haal je er een terug. Een weggegooide opdracht uit een event gaat naar een andere speler en komt niet terug.
-
-Een missie blijft staan tot hij klaar is of tot je hem weggooit. Een gelukte missie geeft een fiche en een nieuwe aanwijzing. Wat iemand al vond voordat de missie kwam, telt meteen mee. Wie later komt, krijgt direct een missie als er al een missieping was.
-
-Wil je napraten, tik dan in `/beheer` op **Open de dossiers om na te praten**. Geplande pings vervallen dan. Scannen kan gewoon nog.
+Wil je napraten, tik dan onder **Spel** op **Open de dossiers om na te praten**. Lopende opdrachten vervallen dan.
 
 ## Het verhaal
 
-Het verhaal staat los van de code. In `/beheer` onder **Verhaal** vul je in wie de missies ondertekent, en alle vaste zinnen, vragen en woordenlijstjes. Dat kan op elk moment, ook midden op de avond.
+Het verhaal staat los van de code. In `/beheer` onder **Verhaal** vul je in wie de opdrachten ondertekent, en alle vaste zinnen en vragen. Dat kan op elk moment, ook midden op de avond.
 
-- Een nieuwe afzender geldt vanaf de volgende missie of het volgende bericht. Wat al ondertekend is, blijft zo.
-- Bij **Kaartjes** geef je elke geheime kaart en elke locatie een eigen tekst. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, zonder hint of loper.
+- Een nieuwe afzender geldt vanaf de volgende opdracht of het volgende bericht. Wat al ondertekend is, blijft zo.
+- Bij **Kaartjes** geef je elke geheime kaart en elke locatie een eigen tekst. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, of spullen uit een lijn.
 - Het verhaal blijft staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
 - Zet het verhaal niet in deze repository, want gasten kunnen meelezen zolang die openbaar is.
 
-## Events
+## Bericht aan iedereen
 
-Een event is een korte reeks opdrachten die op elkaar aansluiten. Speler 1 krijgt bijvoorbeeld de opdracht om op de bar te letten, en een minuut later moet speler 2 daar iets afleveren. In `/beheer` onder **Events** schrijf je ze zelf, of je begint met **Zet voorbeelden klaar**. Ze werken vanaf 2 spelers, tenzij er een hoger aantal bij staat.
-
-1. Tik op **Start**. Het spel kiest de spelers, en wie nog weinig te doen kreeg gaat voor.
-2. **Naar een plek gaan** is gelukt zodra de speler het kaartje op die plek scant, binnen de tijd.
-3. **Opletten** is gelukt als de speler een naam doorgeeft van iemand die daar in die tijd scande. Dat mag één keer, tot 5 minuten na afloop.
-4. Wie iets aflevert zonder dat de oplettende speler de goede naam doorgeeft, krijgt een extra fiche.
-
-Je hebt alleen kaartjes bij de locaties nodig. Een echt voorwerp mag, maar het spel controleert het niet. Een stap kan een tijd na de vorige beginnen, of pas als de vorige gelukt is. Mislukt die, dan vervalt de rest.
-
-Je events blijven staan als je een nieuw spel begint. Pas je een event aan, dan verandert er niets aan wat al loopt.
-
-## Ping iedereen
-
-In `/beheer` onder **Spel** staat **Ping iedereen**. Je stuurt een missie, een hint of een eigen bericht. Dat kan meteen of op een vast tijdstip, en je kunt het om de zoveel minuten laten terugkomen. Pings die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.
+In `/beheer` onder **Spel** staat **Bericht aan iedereen**. Je stuurt een hint of een eigen bericht. Dat kan meteen of op een vast tijdstip, en je kunt het om de zoveel minuten laten terugkomen. Berichten die klaarstaan blijven staan als je een nieuw spel begint. In Cloudflare hoef je niets in te stellen.
 
 Gasten doen dit één keer:
 
@@ -115,13 +119,6 @@ Gasten doen dit één keer:
 - **iPhone (vanaf iOS 16.4):** zet het spel eerst op het beginscherm, open het daar en vul de herstelcode in. Tik dan op **Zet meldingen aan**. De stappen en de code staan in het spel. Een kaartje opent altijd Safari, ook met het spel op het beginscherm. Alleen op een iPhone meldt het spel dat, met of je bent aangemeld en of meldingen aanstaan.
 
 Wie geen meldingen aanzet, ziet het bericht op de spelpagina. Een telefoon op stil of met Niet storen aan geeft geen geluid.
-
-## Testen met één telefoon
-
-1. Begin in `/beheer` onder **Spel** een spel en tik op **Test met één telefoon**.
-2. Voeg je later locaties toe, tik dan opnieuw op die knop. Meld jezelf aan: kies bovenaan bij **Doe alsof je scant** de gamekaart, en daarna een vrije pas.
-3. Stuur in `/beheer` een missie naar iedereen en ga terug naar de spelpagina.
-4. Wissel bovenaan van speler. Scannen kan met echte kaartjes of met de keuzelijst.
 
 ## Ontwikkelen
 
@@ -131,17 +128,21 @@ cp .dev.vars.example .dev.vars   # wachtwoord voor lokaal gebruik
 npm run dev                      # http://localhost:8787
 npm test
 npm run typecheck
+node demo.mjs                    # proefversie in één bestand, zonder server
 ```
 
 | Map | Inhoud |
 | --- | --- |
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
-| `src/game/events.ts` | Events: opdrachten die op elkaar aansluiten |
-| `src/game/content.ts` | Codenamen, dekmantels, locaties en voorbeeldevents |
-| `src/server.ts` | API en opslag |
+| `src/game/lines.ts` | Lijnen: opdrachten die op elkaar aansluiten |
+| `src/game/starters.ts` | De ene voorbeeldlijn en de plekken waarmee je begint |
+| `src/game/tell.ts` | Vertelt een lijn na in gewone zinnen |
+| `src/game/content.ts` | Codenamen, dekmantels, locaties en vaste teksten |
+| `src/api.ts` | Vertaalt een verzoek naar een spelregel |
+| `src/server.ts` | Inloggen en opslag |
 | `src/push.ts` | Meldingen versleutelen en versturen |
 | `src/client/` | Spelpagina, beheerpagina en NFC |
 
 Onderaan elke pagina staat de versie met de commit. Verhoog bij een wijziging `version` in `package.json`.
 
-Wachttijden staan bovenaan `engine.ts` en in `content.ts`. Na hoeveel minuten een missie een extra hint geeft, kies je in de beheerpagina.
+Wachttijden staan bovenaan `engine.ts` en in `content.ts`.

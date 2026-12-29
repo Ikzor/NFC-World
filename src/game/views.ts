@@ -1,49 +1,33 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
 import type { PlaceAction, TextKey } from "./content";
-import type { GameEvent, RunStep, StepKind } from "./events";
-import type { CardKind, MissionType, PingKind, SecretContent } from "./engine";
+import type { Item, Line, Problem, QuestState, Spot } from "./lines";
+import type { CardKind, PingKind, SecretContent } from "./engine";
 
-/** waiting: op een ander of op de klok. late: alleen bij opdrachten uit events, want die hebben een eindtijd. */
-export type MissionStatus = "new" | "busy" | "waiting" | "late" | "done" | "dropped";
+/** waiting: een ander is aan zet. late: de tijd is bijna om. closed: vervallen, want een ander was eerder. */
+export type QuestStatus = "new" | "busy" | "waiting" | "late" | "done" | "failed" | "dropped" | "closed";
 
-export interface MissionView {
+export type AskView =
+  | { kind: "read" }
+  /** spot: waar je scant, als dat geen geheim is. own: laat je eigen ID-kaart scannen. */
+  | { kind: "scan"; spot: string | null; own: boolean }
+  | { kind: "choice"; question: string; options: { id: string; text: string }[] }
+  | { kind: "typed"; question: string; digits: boolean }
+  | { kind: "who"; question: string; people: { id: string; name: string }[] };
+
+export interface QuestView {
   id: string;
-  type: MissionType;
-  status: MissionStatus;
-  from: string | null;
-  /** Alleen bij contact leggen */
-  codename?: string;
-  candidates?: string[];
-  /** Alleen bij onderscheppen */
-  contactName?: string;
-  /** Waar de kluisjes zijn */
-  breakInAt?: string;
-  facts: { label: string; value: string }[];
-  hints: string[];
-  /** Alleen bij zoeken */
-  place?: string;
-  /** Bij stamgast de drie locaties, bij schaduw alle locaties om uit te kiezen */
-  places?: { code: string; name: string; ok: boolean }[];
-  blockedUntil?: number | null;
-  /** Wachtwoord: het woord. Proost: de held */
-  word?: string;
-  claimed?: boolean;
-  canReportGone: boolean;
-  nextHintAt: number | null;
-}
-
-/** Een opdracht uit een event */
-export interface TaskView {
-  id: string;
-  kind: "go" | "watch";
-  status: MissionStatus;
+  title: string;
   text: string;
-  place: string;
   from: string;
-  until: number;
-  /** Bij opletten: de tijd is om, nu nog doorgeven wie je zag */
-  over: boolean;
-  people: { id: string; name: string }[];
+  status: QuestStatus;
+  at: number;
+  until: number | null;
+  /** Grote klok bovenin beeld */
+  clock: boolean;
+  ask: AskView;
+  /** Pogingen over; null is onbeperkt */
+  left: number | null;
+  needs: { name: string; ok: boolean }[];
 }
 
 export interface MeView {
@@ -59,20 +43,16 @@ export interface MeView {
   hasPass: boolean;
   picklocks: number;
   disguises: number;
-  /** Wie wil weten of je zijn wachtwoord hebt gezegd */
-  confirm: { id: string; name: string; word: string }[];
+  items: { name: string; text: string }[];
   /** null als er geen locaties zijn */
   chips: number | null;
-  /** Opdrachten uit events, met een tijdslimiet */
-  tasks: TaskView[];
-  /** Openstaande missies, nieuwste eerst */
-  missions: MissionView[];
-  /** Weggegooid, nieuwste eerst */
-  dropped: MissionView[];
-  finished: { type: MissionType; note: string | null }[];
+  /** Openstaande opdrachten, nieuwste eerst */
+  quests: QuestView[];
+  /** Klaar, mislukt, weggegooid of vervallen; laatste eerst */
+  past: QuestView[];
   known: { name: string; codename: string }[];
-  /** Berichten aan iedereen, nieuwste eerst */
-  pings: { id: string; at: number; text: string; from: string | null }[];
+  /** Berichten aan iedereen en briefjes aan jou, nieuwste eerst */
+  messages: { at: number; text: string; from: string | null }[];
   notes: string[];
   log: { at: number; text: string }[];
   guests: string[];
@@ -88,12 +68,12 @@ export type CardView =
   | { kind: "ownPass" }
   /** De uitlogkaart */
   | { kind: "door"; present: boolean }
-  | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; toast: string | null }
+  | { kind: "pass"; owner: string; met: boolean; blockedUntil: number | null; notices: string[] }
+  | { kind: "prop"; name: string; story: string | null; notices: string[] }
   | {
       kind: "locker"; id: string; owner: string; blockedUntil: number | null;
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
-  | { kind: "toast"; owner: string; left: number }
   | {
       kind: "place"; name: string; action: PlaceAction; text: string; sentences: string[]; notices: string[]; active: boolean;
       visitors: Visitor[];
@@ -108,7 +88,7 @@ export type CardView =
       elsewhere: { code: string; name: string }[];
       busy: { name: string; count: number }[];
     }
-  | { kind: "secret"; story: string | null; found: string; first: boolean };
+  | { kind: "secret"; story: string | null; found: string; first: boolean; notices: string[] };
 
 export interface PlayerResponse {
   me: MeView | null;
@@ -124,21 +104,29 @@ export interface PlayerResponse {
 export interface AdminView {
   now: number;
   texts: Record<TextKey, string>;
-  events: (GameEvent & { players: number })[];
-  /** Laatst gestarte events, nieuwste eerst */
-  runs: { id: string; name: string; startedAt: number; running: boolean; steps: { kind: StepKind; state: RunStep["state"] }[] }[];
-  /** Alleen van testspelers krijgt de beheerder een sleutel */
-  testers: { name: string; token: string }[];
+  /** Om de zoveel minuten een nieuwe lijn; 0 is uit */
+  every: number;
+  items: Item[];
+  /** now: het kaartje dat er nu bij hoort */
+  spots: (Spot & { now: string | null })[];
+  lines: (Line & { problems: Problem[]; players: number; played: number })[];
+  /** Lopende lijnen eerst, dan de laatst afgelopen */
+  runs: {
+    id: string; name: string; startedAt: number; test: boolean; running: boolean;
+    people: { role: string; name: string }[];
+    /** options: uitkomsten om uit te kiezen bij ingrijpen; leeg als er maar één is */
+    quests: { id: string; title: string; player: string; state: QuestState; at: number; until: number | null; options: { id: string; text: string }[] }[];
+  }[];
   cards: {
     code: string; kind: CardKind; number: number; written: boolean;
-    place: string; content: SecretContent; name?: string; action?: PlaceAction; enabled?: boolean; story?: string; owner: string | null;
+    place: string; content: SecretContent; item?: string; name?: string; action?: PlaceAction; enabled?: boolean; story?: string; owner: string | null;
   }[];
   game: null | {
-    talk: boolean; wave: number; hintMinutes: number;
+    talk: boolean; nextRound: number | null;
     pings: { id: string; kind: PingKind; repeat: { minutes: number; left: number } | null; at: number; text: string; sent: boolean; reached: number; failed: number; waiting: number }[];
     players: {
       id: string; name: string; present: boolean; recovery: string;
-      reachable: boolean; hasPass: boolean; knowsPlaces: boolean;
+      reachable: boolean; hasPass: boolean; test: boolean; codename: string; items: string[]; open: number;
     }[];
   };
 }
