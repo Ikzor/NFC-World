@@ -238,16 +238,6 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
       button("Pak een gratis fiche", () => atPlace({ what: "collect" })),
       button("Zet 1 fiche op rood", () => atPlace({ what: "bet", color: "rood" }), "quiet"),
       button("Zet 1 fiche op zwart", () => atPlace({ what: "bet", color: "zwart" }), "quiet")));
-  if (c.action === "mailbox") {
-    body.push(h("p", { class: "hint" }, c.letter ? `Er ligt een briefje: “${c.letter}”` : "De brievenbus is nog leeg."));
-    if (c.againAt) body.push(h("p", { class: "small" }, `Je mag om ${clock(c.againAt)} weer een briefje achterlaten.`));
-    else {
-      const about = h("select", {}, ...c.people.map((p) => h("option", { value: p.id }, p.name)));
-      const sentence = h("select", {}, ...c.sentences.map((l) => h("option", { value: l }, l.replaceAll("{naam}", "…"))));
-      body.push(h("label", {}, "Over wie", about), h("label", {}, "Wat schrijf je", sentence),
-        button("Laat een briefje achter", () => atPlace({ what: "letter", sentence: sentence.value, about: about.value }), "quiet"));
-    }
-  }
   if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
     h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
   if (c.action === "lockers") body.push(
@@ -372,9 +362,7 @@ const countdown = (v: MeView) => {
 // ---------- eigen pagina ----------
 
 const talkPanel = () => h("section", { class: "panel todo" }, h("h2", {}, "De dossiers zijn open"),
-  h("p", {}, "Je mag nu alles aan elkaar laten zien. Begin hier eens mee:"),
-  h("ul", {}, ...(texts?.talk ?? []).map((q) => h("li", {}, q))),
-  h("p", { class: "small" }, texts?.end ?? ""));
+  h("p", {}, "Je mag nu alles aan elkaar laten zien."));
 
 const scanControl = () => !as && nfcSupported() && !scanning
   && h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan");

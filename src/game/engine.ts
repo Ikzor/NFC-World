@@ -121,7 +121,6 @@ export interface Game {
   /** kaartcode -> spelerId */
   owners: Record<string, string>;
   visits: Visit[];
-  letters: { code: string; at: number; text: string }[];
   /** "spelerId:spelerId" van ontmoetingen in de tuin */
   meets: string[];
   pings: Ping[];
@@ -200,19 +199,16 @@ export function upgrade(w: WorldState, ctx: Ctx): WorldState {
 export const EVERY = 30;
 const freshGame = (w: WorldState, ctx: Ctx): Game => ({
   id: randomCode(8, ctx), talk: false, players: [], nextRound: (w.every ?? EVERY) > 0 ? ctx.now + (w.every ?? EVERY) * MINUTE : null,
-  played: {}, scripts: {}, runs: [], vaultQuestions: {}, owners: {}, visits: [], letters: [], meets: [], pings: [], push: {},
+  played: {}, scripts: {}, runs: [], vaultQuestions: {}, owners: {}, visits: [], meets: [], pings: [], push: {},
 });
 
 // ---------- verhaal ----------
 
 export const textOf = (w: WorldState, key: TextKey): string => w.texts?.[key] ?? TEXTS[key].value;
-const linesOf = (w: WorldState, key: TextKey) => textOf(w, key).split("\n");
-const withName = (text: string, name: string) => text.replaceAll("{naam}", () => name);
 
 /** Wat elke telefoon mag weten, ook voor het aanmelden */
 export const publicTexts = (w: WorldState) => ({
   sender: textOf(w, "sender"), title: textOf(w, "title"), intro: textOf(w, "intro"), quiet: textOf(w, "quiet"),
-  talk: linesOf(w, "talk"), end: textOf(w, "end"),
 });
 
 // ---------- hulpjes ----------
@@ -674,19 +670,15 @@ function visit(w: WorldState, game: Game, player: Player, code: string, ctx: Ctx
 function placeView(w: WorldState, game: Game, player: Player, card: Card, ctx: Ctx, notices: string[] = []): CardView {
   const action = card.action!;
   const def = PLACES[action];
-  const letter = game.letters.filter((l) => l.code === card.code).at(-1);
   const elsewhere = traceable(w).filter((c) => c.code !== card.code);
   return {
     kind: "place", name: card.name!, action, text: card.story ?? def.text, notices,
-    sentences: action === "mailbox" ? linesOf(w, "letters") : [],
     active: !!card.enabled,
     visitors: visitorsAt(game, player, card.code),
     trace: visitOf(game, player.id, card.code)?.trace ?? null,
     button: def.button, cost: def.cost,
     againAt: againAt(player, card, ctx),
     chipAt: action === "roulette" ? future(player.chipAt, ctx) : null,
-    letter: action === "mailbox" && letter ? letter.text : null,
-    people: action !== "mailbox" ? [] : game.players.filter((p) => p.present).map((p) => ({ id: p.id, name: p.name })),
     lockers: action !== "lockers" ? [] : game.players.filter((p) => p.present && p.id !== player.id)
       .map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),
     book: action === "guestbook" && card.enabled ? [...(w.book ?? [])].reverse() : [],
@@ -722,8 +714,7 @@ export type PlaceMove =
   | { what: "wipe" }
   | { what: "collect" }
   | { what: "peek"; place: string }
-  | { what: "bet"; color: "rood" | "zwart" }
-  | { what: "letter"; sentence: string; about: string };
+  | { what: "bet"; color: "rood" | "zwart" };
 
 export function actAtPlace(w: WorldState, player: Player, code: string, move: PlaceMove, ctx: Ctx): { card: CardView; message: string } {
   const game = needGame(w);
@@ -770,16 +761,6 @@ export function actAtPlace(w: WorldState, player: Player, code: string, move: Pl
       if (color !== move.color) return done(`Het is ${color}. Je fiche is weg.`);
       player.chips += 2;
       return done(`Het is ${color}! Je krijgt 2 fiches.`);
-    }
-    case "letter": {
-      only("mailbox");
-      checkUse();
-      const sentence = linesOf(w, "letters").find((l) => l === move.sentence);
-      if (!sentence) throw new GameError("Kies een zin.");
-      const text = withName(sentence, byId(game, move.about).name);
-      countUse();
-      game.letters = [...game.letters.filter((l) => l.code !== code), { code, at: ctx.now, text }];
-      return done("Je briefje ligt klaar voor de volgende.");
     }
     case "peek": {
       only("bar");
@@ -889,8 +870,7 @@ export const admin = {
       const raw = input[key];
       if (raw === undefined) continue;
       if (typeof raw !== "string" || raw.length > 4000) throw new GameError(`De tekst bij “${TEXTS[key].label}” is te lang.`);
-      const rows = raw.split("\n").map((l) => l.trim()).filter(Boolean);
-      const text = "lines" in TEXTS[key] ? rows.join("\n") : rows.join(" ");
+      const text = raw.split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
       if (key === "sender" && text.length > 40) throw new GameError("De afzender mag hooguit 40 tekens zijn.");
       if ((key === "mission" || key === "hint") && text.length > 300) throw new GameError("Een melding mag hooguit 300 tekens zijn.");
       if (text === "" || text === TEXTS[key].value) delete next[key];

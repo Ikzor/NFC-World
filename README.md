@@ -56,7 +56,7 @@ Voor elke locatie geldt:
 | --- | --- |
 | Bar | Voor 1 fiche een geheim kopen, of horen wie op een andere locatie was |
 | Roulettetafel | Eén keer per 15 minuten een gratis fiche, of 1 fiche inzetten op rood of zwart |
-| WC | Het laatste briefje lezen, en één keer per halfuur zelf een briefje achterlaten |
+| WC | Niets bijzonders: gewoon een plek waar je een spoor achterlaat, en die een lijn kan gebruiken |
 | Keuken | Voor 2 fiches een loper maken, één keer per halfuur |
 | Tuin | Samen binnen 2 minuten scannen: allebei 1 fiche, één keer per avond per duo |
 | Schuur | Eén keer per halfuur een vermomming: je volgende spoor krijgt een valse codenaam |
@@ -80,7 +80,7 @@ Is er nog niets, dan maakt **Zet alles klaar** alle kaartjes, een spel en vier t
 
 ## Lijnen
 
-Een lijn is een groepje opdrachten die op elkaar aansluiten, met rollen voor verschillende spelers. Onder **Lijnen** pas je ze aan. Je typt direct op de kaart die de speler krijgt, en eronder staat in gewone zinnen wat er daarna gebeurt. Alles wordt vanzelf bewaard.
+Een lijn is een groepje opdrachten die op elkaar aansluiten, met rollen voor verschillende spelers. Onder **Lijnen** pas je ze aan. Je ziet de kaart die de speler krijgt, en eronder staat in gewone zinnen wat er daarna gebeurt. Met **Bewerk** typ je direct op de kaart. Er verandert pas iets als je op **Bewaar** klikt; **Annuleer** zet alles terug.
 
 - **Beginnen:** een lijn komt bij binnenkomst, wordt rondgedeeld, begint door een scan, of je start hem zelf.
 - **Opdrachten:** scannen, antwoorden of alleen lezen. Met tijd, pogingen en een grote klok als je wilt.
@@ -100,13 +100,13 @@ De speler ziet één opdracht groot en de rest als balk. Kleur en woord zeggen h
 
 Wil je napraten, tik dan onder **Spel** op **Open de dossiers om na te praten**. Lopende opdrachten vervallen dan.
 
-## Het verhaal
+## Vaste teksten
 
-Het verhaal staat los van de code. In `/beheer` onder **Verhaal** vul je in wie de opdrachten ondertekent, en alle vaste zinnen en vragen. Dat kan op elk moment, ook midden op de avond.
+Teksten staan los van de code. In `/beheer` onder **Spel**, bij **Vaste teksten**, vul je in wie de opdrachten ondertekent, de titel, het welkom en de meldingen. Dat kan op elk moment, ook midden op de avond.
 
 - Een nieuwe afzender geldt vanaf de volgende opdracht of het volgende bericht. Wat al ondertekend is, blijft zo.
 - Bij **Kaartjes** geef je elke geheime kaart en elke locatie een eigen tekst. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, of spullen uit een lijn.
-- Het verhaal blijft staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
+- De teksten blijven staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
 - Zet het verhaal niet in deze repository, want gasten kunnen meelezen zolang die openbaar is.
 
 ## Bericht aan iedereen
