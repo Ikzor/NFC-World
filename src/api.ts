@@ -28,7 +28,6 @@ function placeMove(b: Body): PlaceMove {
   const what = str(b, "what");
   switch (what) {
     case "use": case "wipe": case "collect": return { what };
-    case "letter": return { what, sentence: str(b, "sentence"), about: str(b, "about") };
     case "peek": return { what, place: str(b, "place") };
     case "bet": {
       const color = str(b, "color");

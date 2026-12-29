@@ -6,8 +6,8 @@ import { editorBusy, linesTab } from "./editor";
 import { stageTab } from "./stage";
 import { act, setToken, state, token } from "./state";
 
-type Tab = "stage" | "lines" | "cards" | "game" | "story";
-const TABS: Record<Tab, string> = { stage: "Regie", lines: "Lijnen", cards: "Kaartjes", game: "Spel", story: "Verhaal" };
+type Tab = "stage" | "lines" | "cards" | "game";
+const TABS: Record<Tab, string> = { stage: "Regie", lines: "Lijnen", cards: "Kaartjes", game: "Spel" };
 /** Op een telefoon is Kaartjes het handigst: daar schrijf je ze mee */
 let tab: Tab = matchMedia("(min-width: 900px)").matches ? "stage" : "cards";
 
@@ -113,6 +113,7 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
           h("div", { class: "buttons" },
             h("button", { type: "button", class: "quiet", click: () => void act("setPresent", { id: p.id, present: !p.present }) }, p.present ? "Meld af" : "Doet weer mee"),
             confirmButton("Maak kaartjes vrij", "Afmelden en vrijgeven?", () => void act("releaseCards", { id: p.id })))))))),
+    textsPanel(v),
     h("section", { class: "panel" }, h("h2", {}, "Nieuw spel"),
       g ? confirmButton("Begin een nieuw spel", "Alle spelers en dossiers wissen?", newGame)
         : h("button", { type: "button", click: newGame }, "Begin het spel")),
@@ -122,23 +123,21 @@ function gameTab(v: AdminView): (HTMLElement | false | null)[] {
 /** Nog niet bewaarde teksten, zodat een mislukte poging niets kwijtmaakt */
 let story: Partial<Record<TextKey, string>> = {};
 
-function storyTab(v: AdminView): HTMLElement[] {
+function textsPanel(v: AdminView): HTMLElement {
   const field = (k: TextKey) => {
-    const lines = "lines" in TEXTS[k];
-    const el = h("textarea", { rows: lines ? "6" : k === "sender" || k === "title" ? "1" : "3", input: () => { story[k] = el.value; } });
+    const el = h("textarea", { rows: k === "sender" || k === "title" ? "1" : "2", input: () => { story[k] = el.value; } });
     el.value = story[k] ?? v.texts[k];
     return h("label", {}, TEXTS[k].label, el);
   };
-  return [h("form", { class: "panel", submit: async (e) => {
-    e.preventDefault();
-    if (!(await act("setTexts", { texts: story }))) return;
-    story = {};
-    state.render();
-  } }, h("h2", {}, "Het verhaal"),
-    h("p", {}, "Alles hier kun je op elk moment veranderen, ook midden op de avond. Een andere afzender geldt vanaf de volgende opdracht; wat al ondertekend is, blijft zo."),
-    h("p", { class: "small" }, "Maak een veld leeg om de oude tekst terug te krijgen. {naam} wordt vervangen door een naam. De tekst van een locatie of een verstopt kaartje vul je in bij Kaartjes."),
-    ...TEXT_KEYS.map(field),
-    h("button", { type: "submit" }, "Bewaar het verhaal"))];
+  return h("details", { class: "panel" }, h("summary", {}, h("strong", {}, "Vaste teksten")),
+    h("form", { submit: async (e) => {
+      e.preventDefault();
+      if (!(await act("setTexts", { texts: story }))) return;
+      story = {};
+      state.render();
+    } }, h("p", { class: "small" }, "Maak een veld leeg om de oude tekst terug te krijgen."),
+      ...TEXT_KEYS.map(field),
+      h("button", { type: "submit" }, "Bewaar")));
 }
 
 let drawn: Tab | null = null;
@@ -155,7 +154,7 @@ function render() {
       h("button", { type: "button", "aria-pressed": tab === id ? "true" : "false", click: () => { tab = id; state.error = ""; render(); } }, TABS[id]))));
     if (tab === "stage") parts.push(stageTab(view));
     else if (tab === "lines") parts.push(linesTab(view));
-    else parts.push(...(tab === "cards" ? cardsTab(view) : tab === "game" ? gameTab(view) : storyTab(view)));
+    else parts.push(...(tab === "cards" ? cardsTab(view) : gameTab(view)));
   }
   if (error) parts.splice(view ? 1 : 0, 0, h("p", { class: "message bad", role: "status" }, error));
   // Wat al op zijn plek staat, blijft staan: zo houdt de telefoon in beeld zijn invoer
@@ -173,5 +172,5 @@ else render();
 setInterval(() => {
   const typing = document.querySelector("dialog[open]") || document.activeElement?.matches("input, select, textarea")
     || (tab !== "stage" && document.querySelector("#app details[open]"));
-  if (state.view && tab !== "cards" && tab !== "story" && !(tab === "lines" && editorBusy()) && !document.hidden && !typing) void act("state");
+  if (state.view && tab !== "cards" && !(tab === "lines" && editorBusy()) && !document.hidden && !typing) void act("state");
 }, 10_000);

@@ -75,12 +75,10 @@ export type CardView =
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
   | {
-      kind: "place"; name: string; action: PlaceAction; text: string; sentences: string[]; notices: string[]; active: boolean;
+      kind: "place"; name: string; action: PlaceAction; text: string; notices: string[]; active: boolean;
       visitors: Visitor[];
       trace: Trace | null;
       button: string | null; cost: number; againAt: number | null; chipAt: number | null;
-      letter: string | null;
-      people: { id: string; name: string }[];
       /** Van wie er kluisjes zijn */
       lockers: { id: string; name: string }[];
       /** Berichtjes in het gastenboek, nieuwste eerst */
@@ -96,7 +94,7 @@ export interface PlayerResponse {
   message: string | null;
   /** Openbare sleutel waarmee de browser zich voor meldingen aanmeldt */
   pushKey: string;
-  texts: { sender: string; title: string; intro: string; quiet: string; talk: string[]; end: string };
+  texts: { sender: string; title: string; intro: string; quiet: string; };
   /** Alleen direct na aanmelden of herstellen */
   token?: string;
 }

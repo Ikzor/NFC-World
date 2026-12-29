@@ -1,6 +1,7 @@
-// Lijnen schrijven. Je typt direct op de kaart zoals een speler hem ziet; eronder staat in gewone zinnen wat er daarna gebeurt.
-import { effectKeys, type Effect, type EffectKind, type Item, type Line, type LineStart, type RolePick, type Task } from "../game/lines";
+// Lijnen lezen en schrijven. Je ziet de kaart zoals een speler hem krijgt, en typt er met Bewerk direct op; eronder staat in gewone zinnen wat er daarna gebeurt.
+import { effectKeys, problemsOf, type Effect, type EffectKind, type Item, type Line, type LineStart, type RolePick, type Task } from "../game/lines";
 import { inOrder, keyLabel, roleOf, tellBegin, tellEffects, tellGoal, tellLine } from "../game/tell";
+import type { WorldState } from "../game/engine";
 import type { AdminView } from "../game/views";
 import { confirmButton, h, some } from "./dom";
 import { showNewest } from "./play";
@@ -12,12 +13,14 @@ let draft: Line | null = null;
 let itemsOpen = false;
 /** Van welke opdracht de instellingen openstaan */
 let openTask: string | null = null;
-let saved: "yes" | "busy" | "no" = "yes";
-let timer: ReturnType<typeof setTimeout> | undefined;
-let version = 0;
+/** Zonder bewerken is de lijn alleen te lezen */
+let editing = false;
+let dirty = false;
+/** Nog nooit bewaard, dus annuleren gooit hem weg */
+let fresh = false;
 let drawn = "";
 
-export const editorBusy = () => saved === "busy";
+export const editorBusy = () => editing;
 const id = (letter: string) => letter + Math.random().toString(36).slice(2, 9);
 const COLORS = 6;
 const color = (line: Line, role: string) => `role c${line.roles.findIndex((r) => r.id === role) % COLORS}`;
@@ -27,7 +30,7 @@ const listBox = h("div", { class: "column line-list" });
 const page = h("div", { class: "column line-page" });
 const phoneBox = h("div", { class: "column phone-column" });
 layout.replaceChildren(listBox, page, phoneBox);
-/** Deze stukken verversen na het bewaren, zonder de velden aan te raken */
+/** Deze stukken verversen tijdens het typen, zonder de velden aan te raken */
 const status = h("span", { class: "small", role: "status" });
 const story = h("ol", { class: "retold" });
 const general = h("div", {});
@@ -35,38 +38,51 @@ const general = h("div", {});
 const things = () => ({ items: state.view!.items, spots: state.view!.spots });
 
 function touch(redraw = false) {
-  version++;
-  saved = "busy";
-  clearTimeout(timer);
-  timer = setTimeout(() => void save(), 600);
+  dirty = true;
   if (redraw) drawPage();
   else refreshText();
 }
 
-async function save(): Promise<boolean> {
-  clearTimeout(timer);
-  if (!draft) return true;
-  const mine = version;
-  const ok = await act("saveLine", { line: draft }, true);
-  // Intussen verder getypt: dan volgt er nog een keer
-  if (mine === version) saved = ok ? "yes" : "no";
-  if (state.view) { drawList(state.view); refreshText(); }
-  return ok;
+function stopEditing() {
+  editing = dirty = fresh = false;
+  state.error = "";
+  drawn = "";
+  state.render();
+  if (openTask) page.querySelector(`[data-task="${openTask}"]`)?.scrollIntoView({ block: "center" });
+  openTask = null;
 }
+async function save() {
+  // Een mislukte poging laat alles staan, met de reden erbij
+  if (await act("saveLine", { line: draft }, true)) stopEditing();
+  else if (state.view) refreshText();
+  else state.render();
+}
+function cancel() {
+  if (fresh) draft = null;
+  stopEditing();
+}
+/** Eerst kiezen wat er met je wijzigingen gebeurt, dan pas ergens anders heen */
+function mayLeave(): boolean {
+  if (!editing || !dirty) return true;
+  state.error = "Kies eerst Bewaar of Annuleer.";
+  refreshText();
+  status.scrollIntoView({ block: "center" });
+  return false;
+}
+addEventListener("beforeunload", (e) => { if (editing && dirty) e.preventDefault(); });
 
-/** Eerst bewaren, dan pas iets met de lijn doen */
-async function then(action: string, body: object) {
-  if (saved !== "yes" && !(await save())) return state.render();
+function tryOut(action: string, body: object) {
   showNewest();
-  await act(action, body);
+  void act(action, body);
 }
 
 /** Alles wat uit de lijn volgt, maar waar je niet in typt */
 function refreshText() {
-  if (!draft) return;
-  const problems = state.view!.lines.find((l) => l.id === draft!.id)?.problems ?? [];
-  status.textContent = saved === "yes" ? "Bewaard" : saved === "busy" ? "Bewaren..." : `Niet bewaard. ${state.error}`;
-  status.className = saved === "no" ? "small bad" : "small";
+  if (!draft || itemsOpen) return;
+  const v = state.view!;
+  const problems = problemsOf({ cards: v.cards, spots: v.spots, items: v.items, game: null } as unknown as WorldState, draft);
+  status.textContent = !editing ? "" : state.error || (dirty ? "Nog niet bewaard" : "");
+  status.className = state.error ? "small bad" : "small";
   story.replaceChildren(...tellLine(draft, things()).map((s) => h("li", {}, s)) as Node[]);
   const show = (box: Element, task: string | null) => box.replaceChildren(...problems.filter((p) => p.task === task).map((p) => h("p", { class: "todo-line" }, p.text)) as Node[]);
   show(general, null);
@@ -240,12 +256,25 @@ function settings(line: Line, task: Task): HTMLElement {
     }, "small-button quiet"));
 }
 
+const MAX_TEXT = 500;
+
 function taskCard(v: AdminView, line: Line, task: Task): HTMLElement {
   const doer = roleOf(line, task);
-  const text = h("textarea", { rows: "3", maxlength: "500", placeholder: "Wat leest de speler? Hooguit twee zinnen.", "aria-label": "Tekst", input: () => { task.text = text.value; touch(); } });
+  const player = v.game?.players.find((p) => p.id === currentPlayer());
+  const card = (paper: Node[], ...rest: (HTMLElement | false)[]) => h("article", { class: `task-card ${doer ? color(line, doer) : ""}`, "data-task": task.id },
+    h("div", { class: "who-line" }, tellBegin(line, task, things())), h("div", { class: "paper" }, ...paper),
+    h("div", { class: "todo-lines" }), h("div", { class: "what" }), ...rest);
+  if (!editing) return card([h("h3", {}, task.name || "Zonder naam"), h("p", { class: "story" }, task.text)],
+    !!player && h("div", { class: "buttons" }, button(`Geef aan ${player.name}`, () => tryOut("giveTask", { id: line.id, task: task.id, player: player.id }))));
+
+  const text = h("textarea", { rows: "3", maxlength: MAX_TEXT, placeholder: "Wat leest de speler? Hooguit twee zinnen.", "aria-label": "Tekst", input: () => { task.text = text.value; touch(); } });
   text.value = task.text;
+  /** Zet {naam} achter de cursor of de selectie. Wat er staat, blijft staan. */
   const insert = (word: string) => {
-    text.setRangeText(`{${word}}`, text.selectionStart, text.selectionEnd, "end");
+    const at = text.selectionEnd;
+    const add = `${at > 0 && !/\s/.test(text.value[at - 1]!) ? " " : ""}{${word}}`;
+    if (text.value.length + add.length > MAX_TEXT) return;
+    text.setRangeText(add, at, at, "end");
     task.text = text.value;
     text.focus();
     touch();
@@ -253,25 +282,18 @@ function taskCard(v: AdminView, line: Line, task: Task): HTMLElement {
   const spots = h("select", { class: "chip", "aria-label": "Plek in de tekst", change: () => { insert(spots.value); spots.value = ""; } },
     h("option", { value: "" }, "+ plek"), ...spotOptions().map(([, name]) => h("option", { value: name.toLowerCase() }, name)));
   const open = openTask === task.id;
-  const player = currentPlayer();
-  return h("article", { class: `task-card ${doer ? color(line, doer) : ""}`, "data-task": task.id },
-    h("div", { class: "who-line" }, tellBegin(line, task, things())),
-    h("div", { class: "paper" },
-      field(task.name, (x) => { task.name = x; }, { placeholder: "Naam van de opdracht", maxlength: "60", class: "title-field", "aria-label": "Naam van de opdracht" }),
-      text,
-      h("div", { class: "inserts" }, ...line.roles.filter((r) => r.name).map((r) => button(`+ ${r.name}`, () => insert(r.name), "chip")), spots)),
-    h("div", { class: "todo-lines" }),
-    h("div", { class: "what" }),
-    open && settings(line, task),
-    h("div", { class: "buttons" },
-      button(open ? "Klaar" : "Stel in", () => { openTask = open ? null : task.id; drawPage(); }, open ? "small-button" : "small-button quiet"),
-      !!v.game && !!player && button(`Geef aan ${v.game.players.find((p) => p.id === player)?.name}`, () => void then("giveTask", { id: line.id, task: task.id, player }))));
+  return card([
+    field(task.name, (x) => { task.name = x; }, { placeholder: "Naam van de opdracht", maxlength: "60", class: "title-field", "aria-label": "Naam van de opdracht" }),
+    text,
+    h("div", { class: "inserts" }, ...line.roles.filter((r) => r.name).map((r) => button(`+ ${r.name}`, () => insert(r.name), "chip")), spots),
+  ], open && settings(line, task),
+    h("div", { class: "buttons" }, button(open ? "Inklappen" : "Stel in", () => { openTask = open ? null : task.id; drawPage(); })));
 }
 
 // ---------- één lijn ----------
 
 const START: Option[] = [["round", "wordt rondgedeeld"], ["join", "komt bij binnenkomst"], ["scan", "begint bij een scan van"], ["hand", "start ik zelf"]];
-const PICK: Option[] = [["random", "kiest het spel"], ["scan", "is wie gescand wordt"], ["finder", "is wie iets vindt"]];
+const PICK: Option[] = [["random", "willekeurige speler"], ["scan", "is wie gescand wordt"], ["finder", "is wie iets vindt"]];
 
 function readAloud() {
   speechSynthesis.cancel();
@@ -290,9 +312,25 @@ function drawPage() {
   if (!draft) return page.replaceChildren(h("section", { class: "panel" }, h("h2", {}, "Kies een lijn"), h("p", {}, "Of maak er zelf een.")) as Node);
   const line = draft;
   const player = currentPlayer();
-  page.replaceChildren(...some<Node>(
+  const short = h("details", { class: "panel" }, h("summary", {}, h("strong", {}, "De lijn in het kort")), story,
+    "speechSynthesis" in window && button("Lees voor", readAloud));
+  const tasks = inOrder(line).map((t) => taskCard(v, line, t));
+  if (!editing) page.replaceChildren(...some<Node>(
+    h("div", { class: "line-head" }, h("h2", {}, line.name || "Zonder naam"),
+      button("Bewerk", () => { editing = true; dirty = false; state.error = ""; drawn = ""; state.render(); }, "")),
+    h("p", {}, `${tellLine(line, things())[0]} ${line.on ? "" : "Hij doet nu niet mee. "}${line.repeat ? "Hij mag vaker op een avond." : "Hij komt één keer per avond."}`),
+    h("div", { class: "roles" }, ...line.roles.map((r, i) => h("div", { class: color(line, r.id) }, h("strong", {}, r.name),
+      h("span", { class: "small" }, i === 0 ? "begint" : PICK.find(([k]) => k === r.pick)![1])))),
+    general, short, ...tasks,
+    h("div", { class: "buttons" },
+      !!v.game && !!player && button("Start de hele lijn", () => tryOut("startLine", { id: line.id, player }), "quiet"),
+      button("Maak een kopie", () => open({ ...structuredClone(line), id: id("l"), name: `${line.name} kopie`.slice(0, 60), on: false }, true), "quiet"),
+      confirmButton("Verwijder de lijn", "Zeker weten?", () => { draft = null; void act("deleteLine", { id: line.id }); }, "quiet"))));
+  else page.replaceChildren(...some<Node>(
+    h("div", { class: "edit-bar" }, button("Bewaar", () => void save(), ""),
+      dirtyCancel(), status),
     h("div", { class: "line-head" },
-      field(line.name, (x) => { line.name = x; }, { placeholder: "Naam van de lijn", maxlength: "60", class: "title-field", "aria-label": "Naam van de lijn" }), status),
+      field(line.name, (x) => { line.name = x; }, { placeholder: "Naam van de lijn", maxlength: "60", class: "title-field", "aria-label": "Naam van de lijn" })),
     h("div", { class: "effect" }, h("span", {}, "Deze lijn"), pick(line.start, START, (x) => { line.start = x as LineStart; }, "Hoe begint de lijn"),
       line.start === "scan" && pick(line.spot, spotOptions(), (x) => { line.spot = x; }, "Plek"),
       check("Doet mee", line.on, (x) => { line.on = x; }), check("Mag vaker op een avond", line.repeat, (x) => { line.repeat = x; })),
@@ -301,31 +339,32 @@ function drawPage() {
       i === 0 ? h("span", { class: "small" }, "begint") : pick(r.pick, PICK, (x) => { r.pick = x as RolePick; }, "Wie wordt dit"),
       i > 0 && !roleUsed(line, r.id) && h("button", { type: "button", class: "remove", "aria-label": "Haal deze rol weg", click: () => { line.roles.splice(i, 1); touch(true); } }, "×"))),
       line.roles.length < 12 && button("+ Rol", () => { line.roles.push({ id: id("r"), name: `Speler ${line.roles.length + 1}`, pick: "random" }); touch(true); })),
-    general,
-    h("details", { class: "panel" }, h("summary", {}, h("strong", {}, "De lijn in het kort")), story,
-      "speechSynthesis" in window && button("Lees voor", readAloud)),
-    ...inOrder(line).map((t) => taskCard(v, line, t)),
+    general, short, ...tasks,
     h("div", { class: "buttons" },
-      button("Nieuwe opdracht", () => { const t = newTask(); line.tasks.push(t); openTask = t.id; touch(true); }, ""),
-      !!v.game && !!player && button("Start de hele lijn", () => void then("startLine", { id: line.id, player }), "quiet"),
-      button("Maak een kopie", () => void open({ ...structuredClone(line), id: id("l"), name: `${line.name} kopie`.slice(0, 60), on: false }, true), "quiet"),
-      confirmButton("Verwijder de lijn", "Zeker weten?", () => {
-        clearTimeout(timer);
-        saved = "yes";
-        draft = null;
-        void act("deleteLine", { id: line.id });
-      }, "quiet"))));
+      button("Nieuwe opdracht", () => { const t = newTask(); line.tasks.push(t); openTask = t.id; touch(true); }, "quiet"))));
   refreshText();
 }
 
-async function open(line: Line | null, isNew = false) {
-  if (saved !== "yes" && !(await save())) return state.render();
+/** Annuleren vraagt alleen om een tweede tik als er iets te verliezen is */
+function dirtyCancel() {
+  let armed = false;
+  const b = button("Annuleer", () => {
+    if (!dirty || armed) return cancel();
+    armed = true;
+    b.textContent = "Wijzigingen weggooien?";
+    setTimeout(() => { armed = false; b.textContent = "Annuleer"; }, 4000);
+  }, "quiet");
+  return b;
+}
+
+function open(line: Line, isNew = false) {
+  if (!mayLeave()) return;
   itemsOpen = false;
-  openTask = isNew && line?.tasks.length === 1 ? line.tasks[0]!.id : null;
-  draft = line && structuredClone(line);
+  openTask = isNew && line.tasks.length === 1 ? line.tasks[0]!.id : null;
+  draft = structuredClone(line);
+  editing = fresh = isNew;
+  dirty = false;
   state.error = "";
-  if (isNew) touch();
-  saved = isNew ? "busy" : "yes";
   drawn = "";
   state.render();
   scrollTo({ top: 0 });
@@ -347,18 +386,20 @@ function itemsPage(v: AdminView): HTMLElement[] {
 
 function loadFile() {
   const input = h("input", { type: "file", accept: ".json,application/json", change: async () => {
-    if (saved !== "yes" && !(await save())) return state.render();
     let file: unknown = null;
     try { file = JSON.parse(await input.files![0]!.text()); } catch { /* de server zegt wat er mis is */ }
     // Wat openstaat kan net vervangen zijn
-    if (await act("importLines", { file }, true)) { draft = null; drawn = ""; }
+    if (await act("importLines", { file }, true)) { draft = null; editing = dirty = fresh = false; drawn = ""; }
     state.render();
   } });
-  input.click();
+  if (mayLeave()) input.click();
 }
 
+/** Zonder wat beheer er alleen bij laat zien */
+const bareLine = ({ problems: _, players: __, played: ___, ...line }: AdminView["lines"][number]): Line => structuredClone(line);
+
 function saveFile(v: AdminView) {
-  const lines = v.lines.map(({ problems: _, players: __, played: ___, ...line }) => line);
+  const lines = v.lines.map(bareLine);
   const spots = v.spots.filter((s) => !s.action).map((s) => ({ id: s.id, name: s.name }));
   const url = URL.createObjectURL(new Blob([JSON.stringify({ items: v.items, spots, lines }, null, 1)], { type: "application/json" }));
   h("a", { href: url, download: "lijnen.json" }).click();
@@ -367,17 +408,19 @@ function saveFile(v: AdminView) {
 
 function drawList(v: AdminView) {
   const row = (l: AdminView["lines"][number]) => h("button", { type: "button", class: `line-row ${l.on ? "" : "off"}`, "aria-pressed": draft?.id === l.id && !itemsOpen ? "true" : "false",
-    click: () => void open(l) }, h("strong", {}, l.name || "Zonder naam"),
+    click: () => open(l) }, h("strong", {}, l.name || "Zonder naam"),
     h("span", {}, l.problems.length > 0 ? "nog niet af" : l.on ? `vanaf ${l.players} ${l.players === 1 ? "speler" : "spelers"}` : "doet niet mee"));
   const group = (start: LineStart, label: string) => {
     const lines = v.lines.filter((l) => l.start === start);
     return lines.length > 0 && h("section", { class: "group" }, h("h3", {}, label), ...lines.map(row));
   };
   listBox.replaceChildren(...some<Node>(
-    button("Nieuwe lijn", () => void open(newLine(), true), ""),
+    button("Nieuwe lijn", () => open(newLine(), true), ""),
     group("join", "Bij binnenkomst"), group("round", "Rondgedeeld"), group("scan", "Door een scan"), group("hand", "Zelf starten"),
-    h("button", { type: "button", class: "line-row", "aria-pressed": itemsOpen ? "true" : "false", click: async () => {
-      if (saved !== "yes" && !(await save())) return state.render();
+    h("button", { type: "button", class: "line-row", "aria-pressed": itemsOpen ? "true" : "false", click: () => {
+      if (!mayLeave()) return;
+      if (fresh) draft = null;
+      editing = dirty = fresh = false;
       itemsOpen = true;
       drawn = "";
       state.render();
@@ -386,6 +429,11 @@ function drawList(v: AdminView) {
 }
 
 export function linesTab(v: AdminView): HTMLElement {
+  // Buiten het bewerken toont dit altijd de laatste stand
+  if (draft && !editing) {
+    const now = v.lines.find((l) => l.id === draft!.id);
+    draft = now ? bareLine(now) : null;
+  }
   if (!draft && !itemsOpen && v.lines[0]) draft = structuredClone(v.lines.find((l) => l.start === "round") ?? v.lines[0]);
   drawList(v);
   const players = v.game?.players ?? [];
@@ -395,7 +443,7 @@ export function linesTab(v: AdminView): HTMLElement {
     phoneBox.children[1]!.replaceChildren(playerPicker(v));
   } else phoneBox.replaceChildren(h("section", { class: "panel" }, h("p", {}, "Wil je opdrachten uitproberen? Zet bij Regie eerst een spel klaar.")) as Node);
   // De velden alleen opnieuw tekenen als er iets anders openstaat
-  const now = JSON.stringify([draft?.id, itemsOpen, itemsOpen && v.items, currentPlayer(), players.map((p) => p.name), v.spots.map((s) => s.name), v.items.length]);
+  const now = JSON.stringify([draft?.id, editing || draft?.rev, itemsOpen, itemsOpen && v.items, currentPlayer(), players.map((p) => p.name), v.spots.map((s) => s.name), v.items.length]);
   if (now !== drawn) { drawn = now; drawPage(); }
   else refreshText();
   return layout;

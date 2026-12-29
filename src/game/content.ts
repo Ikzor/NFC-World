@@ -62,8 +62,8 @@ export const PLACES: Record<PlaceAction, {
     text: "Eén keer per kwartier pak je een gratis fiche, of zet je er een in. Win je, dan krijg je er 2 terug.",
   },
   mailbox: {
-    name: "De WC", label: "Anonieme briefjes", button: null, cost: 0, wait: 30,
-    text: "Hier zit een geheime brievenbus. Niemand ziet wie het briefje schreef.",
+    name: "De WC", label: "Gewoon een plek", button: null, cost: 0, wait: 0,
+    text: "De enige deur in huis die op slot mag. Gebruik je tijd goed.",
   },
   lab: {
     name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, wait: 30,
@@ -98,7 +98,7 @@ export const PLACE_ACTIONS = Object.keys(PLACES) as PlaceAction[];
 
 /**
  * Alle teksten van het verhaal. Dit zijn alleen de beginwaarden: de beheerder past ze aan in /beheer,
- * zodat het verhaal kan wisselen zonder codewijziging. {naam} wordt een naam. Bij `lines` is elke regel een keuze.
+ * zodat het verhaal kan wisselen zonder codewijziging.
  */
 export const TEXTS = {
   sender: { label: "Wie stuurt de opdrachten en berichten", value: "de Dienst" },
@@ -110,20 +110,7 @@ export const TEXTS = {
     label: "Als er geen opdracht wacht",
     value: "Er wacht nu niets op je. Kijk rond, en onthoud wat niet klopt.",
   },
-  talk: {
-    label: "Vragen bij het napraten, één per regel", lines: true,
-    value: "Wat is het raarste wat je hebt ontdekt?\nWat snap je nog steeds niet?\nWie vertrouwde je ten onrechte?",
-  },
-  end: { label: "Laatste zin bij het napraten", value: "Er was meer." },
-  letters: {
-    label: "Zinnen voor de anonieme briefjes, één per regel", lines: true,
-    value: [
-      "Vertrouw {naam} niet.", "{naam} weet meer dan goed voor je is.", "{naam} zocht net naar jou.",
-      "Vraag {naam} eens naar Lissabon.", "{naam} is onschuldig. Waarschijnlijk.", "Let op de glimlach van {naam}.",
-      "Geloof alles wat {naam} zegt. Of juist niet.", "{naam} heeft hier net iets verstopt.",
-    ].join("\n"),
-  },
-} satisfies Record<string, { label: string; value: string; lines?: true }>;
+} satisfies Record<string, { label: string; value: string }>;
 export type TextKey = keyof typeof TEXTS;
 export const TEXT_KEYS = Object.keys(TEXTS) as TextKey[];
 

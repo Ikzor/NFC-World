@@ -282,7 +282,7 @@ describe("locaties", () => {
     expect(c.chips).toBe(2);
   });
 
-  test("bar, keuken, wc: kosten en grenzen", () => {
+  test("bar en keuken: kosten en grenzen", () => {
     const s = start();
     const p = s.players[0]!;
     s.go(p, "bar");
@@ -294,10 +294,9 @@ describe("locaties", () => {
     p.chips = 1;
     s.go(s.players[1]!, "coats");
     expect(actAtPlace(s.w, p, s.at("bar"), { what: "peek", place: s.at("coats") }, s.ctx).message).toContain(s.code(s.players[1]!));
-    s.go(p, "mailbox");
-    actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: "Vertrouw {naam} niet.", about: s.players[1]!.id }, s.ctx);
-    expect(s.go(s.players[2]!, "mailbox").letter).toBe("Vertrouw Speler 2 niet.");
-    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "letter", sentence: "Vertrouw {naam} niet.", about: p.id }, s.ctx)).toThrow(/nog niet/);
+    // De WC is gewoon een plek: je laat er alleen een spoor achter
+    expect(s.go(p, "mailbox")).toMatchObject({ button: null, trace: "visible" });
+    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "use" }, s.ctx)).toThrow();
   });
 
   test("beheer: aanvullen, hernoemen, uitzetten", () => {
@@ -334,10 +333,10 @@ describe("verhaal uit beheer", () => {
   });
   test("blijft staan bij een nieuw spel, leeg geeft de beginwaarde terug, onbekende velden tellen niet", () => {
     const { w, ctx } = setup();
-    admin.setTexts(w, { talk: " banaan \n\n peer ", title: "Hoi", onzin: "x" });
+    admin.setTexts(w, { quiet: " banaan \n\n peer ", title: "Hoi", onzin: "x" });
     admin.newGame(w, ctx);
-    expect(admin.view(w, ctx).texts).toMatchObject({ talk: "banaan\npeer", title: "Hoi" });
-    admin.setTexts(w, { talk: " \n ", title: "" });
+    expect(admin.view(w, ctx).texts).toMatchObject({ quiet: "banaan peer", title: "Hoi" });
+    admin.setTexts(w, { quiet: " \n ", title: "" });
     expect(w.texts).toEqual({});
     expect(() => admin.setTexts(w, { sender: "x".repeat(41) })).toThrow(/afzender/);
   });

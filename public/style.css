@@ -149,8 +149,11 @@ main.wide > nav { max-width: 40rem; width: 100%; }
 .line-page { gap: 1.2rem; }
 .line-page input, .line-page select { min-height: 40px; padding: .3rem .6rem; }
 .line-head { display: flex; align-items: baseline; gap: 1rem; }
+.line-head h2 { flex: 1; font-size: 1.7rem; }
+.edit-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; background: var(--green); padding: .6rem 0; border-bottom: 2px solid var(--brass); }
+.paper h3 { font: 700 1.25rem/1.2 Georgia, serif; }
+.roles .role > strong { padding: .3rem; }
 .line-head .title-field { font: 700 1.7rem/1.2 Georgia, serif; background: transparent; color: var(--paper); border: 0; border-bottom: 2px solid var(--line); border-radius: 0; padding-left: 0; }
-.line-head span { white-space: nowrap; }
 .small.bad { color: var(--red); }
 .effect { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; }
 .effect select, .effect input:not([type="checkbox"]) { width: auto; max-width: 100%; }
