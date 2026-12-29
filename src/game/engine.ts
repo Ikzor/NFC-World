@@ -189,27 +189,11 @@ function vaultToLockers(w: WorldState) {
   for (const v of w.game?.visits ?? []) if (v.code === "vault") v.code = code;
 }
 
-/** Zet een spel uit een oudere versie om. Tot 0.17 waren er vaste missies en events; die vervallen. */
+/** Een spel van voor 0.18 kent geen lijnen en vervalt. Kaartjes, teksten en het gastenboek blijven. */
 export function upgrade(w: WorldState, ctx: Ctx): WorldState {
   vaultToLockers(w);
   if (!w.lines) addStarters(w);
-  if (!w.game || w.game.scripts) return w;
-  type OldPlayer = Player & { codenames?: Record<number, string> };
-  const old = w.game as Game & { round?: number; finished?: boolean };
-  const game: Game = {
-    ...freshGame(w, ctx), id: old.id, talk: old.talk ?? !!old.finished, owners: old.owners, visits: old.visits ?? [], letters: old.letters ?? [],
-    meets: old.meets ?? [], push: old.push ?? {}, vaultQuestions: old.vaultQuestions ?? {},
-    pings: (old.pings ?? []).filter((p) => (p.kind as string) !== "mission").map((p) => ({ ...p, kind: p.kind ?? "text", repeat: p.repeat ?? null })),
-  };
-  for (const { codenames = {}, ...p } of old.players as OldPlayer[]) {
-    delete (p as { score?: number }).score;
-    game.players.push({
-      ...p, codename: p.codename ?? codenames[old.round ?? 0] ?? newCodename(game, ctx), cracked: p.cracked ?? [], met: p.met ?? [],
-      chips: p.chips ?? START_CHIPS, disguises: p.disguises ?? 0, chipAt: p.chipAt ?? 0, used: p.used ?? {},
-      seenAt: 0, began: [], tookPart: [], items: [], letters: [],
-    });
-  }
-  w.game = game;
+  if (w.game && !w.game.scripts) w.game = null;
   return w;
 }
 

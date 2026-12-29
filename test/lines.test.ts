@@ -179,19 +179,18 @@ describe("beheer", () => {
   });
 });
 
-test("een lopend spel uit 0.17 gaat door, zonder de oude missies en zonder events te verliezen", () => {
+test("een spel uit 0.17 vervalt; kaartjes, verhaal, gastenboek en events blijven", () => {
   const { w, ctx } = setup(3);
-  const old = JSON.parse(JSON.stringify(w)) as WorldState & { game: Record<string, unknown> & { players: Record<string, unknown>[] } };
+  const old = JSON.parse(JSON.stringify(w)) as WorldState & { game: Record<string, unknown> };
   for (const k of ["lines", "items", "spots"] as const) delete old[k];
-  old.events = [{ id: "e", name: "Eigen event", steps: [] }];
   for (const k of ["scripts", "played", "nextRound"]) delete old.game[k];
-  Object.assign(old.game, { wave: 2, hintMinutes: 10, deliveries: {}, missions: [{ id: "m", type: "toast" }], runs: [{ id: "r", steps: [] }] });
-  for (const p of old.game.players) for (const k of ["began", "tookPart", "items", "letters", "seenAt"]) delete p[k];
-  const next = upgrade(old, ctx);
-  expect(next.game!.players.map((p) => meView(next, p, ctx).hasPass)).toEqual([true, true, true]);
-  expect([next.game!.runs, next.events, next.lines!.length]).toEqual([[], old.events, 1]);
-  expect(JSON.stringify(next.game)).not.toMatch(/missions|hintMinutes/);
-  expect(next.cards.map((c) => c.code)).toEqual(w.cards.map((c) => c.code));
+  const kept = { events: [{ id: "e" }], texts: { title: "Van mij" }, book: [{ at: 1, name: "Iemand", text: "Hoi" }] };
+  const next = upgrade(Object.assign(old, structuredClone(kept)), ctx);
+  expect(next).toMatchObject({ game: null, ...kept });
+  expect(next.lines).toHaveLength(1);
+  expect(next.cards).toEqual(w.cards);
+  // Een spel van nu blijft gewoon staan
+  expect(upgrade(w, ctx).game!.players).toHaveLength(3);
 });
 
 test.each([[2, 25], [3, 25], [5, 20], [12, 8], [40, 3]])("%i spelers, %i avonden, iedereen doet maar wat: alles blijft kloppen", (n, evenings) => {

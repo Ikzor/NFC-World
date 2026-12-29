@@ -323,24 +323,6 @@ describe("locaties", () => {
   });
 });
 
-test("een lopend spel uit de tijd van de rondes gaat door zonder rondes", () => {
-  const s = setup();
-  const old = JSON.parse(JSON.stringify(s.w));
-  const g = old.game;
-  for (const k of ["scripts", "nextRound", "played", "runs", "talk", "vaultQuestions", "visits", "letters", "meets", "pings", "push"]) delete g[k];
-  Object.assign(g, { round: 2, roundEndsAt: 5, roundMinutes: 30, finished: false, vaultOptions: {}, wave: undefined, missions: [{ round: 1, playerId: "x" }] });
-  for (const p of g.players) {
-    for (const k of ["codename", "met", "chips", "disguises", "chipAt", "used"]) delete p[k];
-    Object.assign(p, { score: 4, cracked: ["1:abc"], codenames: { 1: `Een${p.name}`, 2: `Twee${p.name}` } });
-  }
-  const w = upgrade(old, s.ctx);
-  const p = w.game!.players[0]!;
-  const me = meView(w, p, s.ctx);
-  expect(me).toMatchObject({ codename: "TweeSpeler 1", hasPass: true, known: [] });
-  expect(JSON.stringify(w.game)).not.toMatch(/score|round/);
-  expect(upgrade(w, s.ctx)).toBe(w);
-});
-
 describe("verhaal uit beheer", () => {
   test("een klaargezette ping gebruikt de tekst van het moment zelf", () => {
     const { w, ctx } = setup();
