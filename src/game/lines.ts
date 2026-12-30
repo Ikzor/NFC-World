@@ -89,6 +89,10 @@ export interface Quest {
   /** Alleen lezen: staat nog in beeld */
   unread?: boolean;
   endedAt?: number;
+  /** Hoe vaak de lijn hiervoor is teruggegaan naar een eerdere opdracht */
+  round?: number;
+  /** Wat er is uitgedeeld sinds een speler voor het laatst iets deed */
+  chain?: { key: string; at: number }[];
 }
 export interface Run {
   id: string;
@@ -528,12 +532,38 @@ function startRun(w: WorldState, game: Game, line: Line, first: Player, ctx: Ctx
   return run;
 }
 
-/** Deelt een opdracht uit. Dezelfde speler krijgt een opdracht nooit twee keer in één lijn, dus een kringetje kan niet. */
-function deal(w: WorldState, game: Game, run: Run, task: Task, role: string, player: Player, minutes: number, ctx: Ctx, actor?: string) {
-  if (run.quests.some((q) => q.task === task.id && q.playerId === player.id)) return;
+/** Leidt deze opdracht, eventueel via andere, naar die andere? */
+function reaches(line: Line, from: string, to: string): boolean {
+  const seen = new Set<string>();
+  const todo = [from];
+  for (let id = todo.pop(); id !== undefined; id = todo.pop())
+    for (const e of Object.values(taskOf(line, id)?.then ?? {}).flat()) if (e.do === "start" && !seen.has(e.arg)) { seen.add(e.arg); todo.push(e.arg); }
+  return seen.has(to);
+}
+/** Zo vaak kan een opdracht terugkomen omdat de tijd om was, zonder dat er iemand iets deed */
+const MAX_IDLE = 3;
+
+/**
+ * Deelt een opdracht uit. after: de opdracht waar dit het vervolg op is.
+ * Dezelfde speler krijgt hem alleen opnieuw als de lijn teruggaat. Komen twee wegen samen, dan telt alleen de eerste.
+ */
+function deal(w: WorldState, game: Game, run: Run, task: Task, role: string, player: Player, minutes: number, ctx: Ctx, actor?: string, after?: Quest) {
+  const had = run.quests.filter((q) => q.task === task.id && q.playerId === player.id);
+  const back = !!after && reaches(scriptOf(game, run), task.id, after.task);
+  const round = (after?.round ?? 0) + Number(back);
+  // Wie een opdracht weggooit, krijgt hem niet meteen terug
+  if (had.length > 0 && (after?.state === "dropped" || had.some((q) => isAlive(q) || (q.round ?? 0) >= round))) return;
+  // Een kring die vanzelf rondgaat, stopt hier
+  const chain = after?.chain ?? [];
+  const key = `${task.id}:${player.id}`;
+  const same = chain.filter((c) => c.key === key);
+  if (same.length >= MAX_IDLE || same.some((c) => c.at === ctx.now)) return;
+  chain.push({ key, at: ctx.now });
+  // De nieuwe komt in de plaats van de oude
+  run.quests = run.quests.filter((q) => !had.includes(q));
   const quest: Quest = {
     id: randomCode(8, ctx), task: task.id, role, playerId: player.id, state: "wait", at: ctx.now + minutes * MINUTE,
-    until: null, tries: 0, text: "", question: "", from: "",
+    until: null, tries: 0, text: "", question: "", from: "", round, chain,
   };
   run.quests.push(quest);
   if (minutes === 0) open(w, game, run, quest, ctx, actor);
@@ -547,7 +577,7 @@ function open(w: WorldState, game: Game, run: Run, quest: Quest, ctx: Ctx, actor
     state: "open", at: ctx.now, until: task.minutes && task.goal !== "read" ? ctx.now + task.minutes * MINUTE : null,
     text: fill(w, game, run, task.text, task, ctx), question: fill(w, game, run, task.question, task, ctx), from: textOf(w, "sender"),
   });
-  if (task.gives) give(w, player, task.gives, ctx, false);
+  if (task.gives && !(quest.round && player.items.includes(task.gives))) give(w, player, task.gives, ctx, false);
   if (player.id !== actor) nudge(w, game, player, "mission", ctx);
   // Alleen lezen is meteen gelukt; de tekst blijft staan tot de speler hem wegtikt
   if (task.goal === "read") {
@@ -581,9 +611,12 @@ function take(player: Player, id: string) {
 }
 
 function finish(w: WorldState, game: Game, run: Run, quest: Quest, state: "done" | "failed" | "dropped", choice: string | null, ctx: Ctx, actor?: string) {
+  // Lezen en te laat zijn gaan vanzelf; bij al het andere deed er iemand iets
+  const late = state === "failed" && quest.until !== null && ctx.now >= quest.until;
   Object.assign(quest, { state, endedAt: ctx.now });
   const line = scriptOf(game, run);
   const task = taskOf(line, quest.task)!;
+  if (task.goal !== "read" && !late) quest.chain = [];
   // Eerst kijken wat er geldt, dan pas doen: een gebeurtenis uit dit rijtje telt pas hierna
   const effects = (state === "done" ? [...(task.then.done ?? []), ...(choice ? task.then[choice] ?? [] : [])] : task.then.failed ?? []).filter((e) => (e.if ?? []).every((c) => holds(c, game, byId(game, quest.playerId), null)));
   for (const e of effects) {
@@ -592,12 +625,14 @@ function finish(w: WorldState, game: Game, run: Run, quest: Quest, state: "done"
     const who = e.role === "*" ? game.players.filter((p) => isHere(p, ctx)) : one ? [one] : [];
     for (const p of who) {
       switch (e.do) {
-        case "start": { const next = taskOf(line, e.arg); if (next) deal(w, game, run, next, e.role === "me" || e.role === "*" ? quest.role : e.role, p, 0, ctx, actor); break; }
+        case "start": { const next = taskOf(line, e.arg); if (next) deal(w, game, run, next, e.role === "me" || e.role === "*" ? quest.role : e.role, p, 0, ctx, actor, quest); break; }
         case "close":
           for (const q of run.quests) if (q !== quest && q.task === e.arg && q.playerId === p.id && isAlive(q)) Object.assign(q, { state: "closed", endedAt: ctx.now });
           break;
         case "event": happen(w, game, e.arg, p, ctx, actor); break;
         case "note": affect(w, game, p, e.do, fill(w, game, run, e.arg, task, ctx), ctx, actor); break;
+        // Wat je de vorige keer al kreeg en nog hebt, krijg je niet dubbel
+        case "give": if (!(quest.round && p.items.includes(e.arg))) affect(w, game, p, e.do, e.arg, ctx, actor); break;
         default: affect(w, game, p, e.do, e.arg, ctx, actor);
       }
     }
@@ -759,7 +794,8 @@ export function arrive(w: WorldState, game: Game, player: Player, code: string, 
       const [kind, id] = [scan.what.slice(0, scan.what.indexOf(":")), scan.what.slice(scan.what.indexOf(":") + 1)];
       const right = kind === "spot" ? spots.includes(id)
         : kind === "id" ? !!owner && (id === quest.role ? quest.playerId : run.people[id]) === owner
-        : !!owner && owner !== player.id && !Object.values(run.people).includes(owner);
+        // Komt de opdracht terug, dan mag het dezelfde ander weer zijn
+        : !!owner && owner !== player.id && (!Object.values(run.people).includes(owner) || (!!quest.round && run.people[id] === owner));
       if (!right) continue;
       if (kind === "spot") targeted.add(run);
       if ((scan.by && scan.by !== quest.role ? run.people[scan.by] : quest.playerId) !== player.id) continue;
