@@ -273,7 +273,7 @@ describe("starts, teams en stories", () => {
     admin.startLine(w, "kies", p!.id, ctx);
     answer(p!, "Keuze kies", "o1");
     expect(p!.team).toBe("rood");
-    expect(meView(w, p!, ctx).team).toBe("Rood");
+    expect(meView(w, p!, ctx).team).toEqual({ name: "Rood", text: "" });
     expect(titles(p!)).toEqual(["Keuze na"]);
     expect(q!.team).toBeUndefined();
     later(1);
@@ -433,5 +433,15 @@ describe("starts, teams en stories", () => {
     expect(admin.view(w, ctx).happenings[1]).toMatchObject({ time: "", at: null });
     admin.saveEvent(w, { id: "raar", name: "Raar", time: "23:00", zone: "Nergens/Hier", then: [] }, ctx.now);
     expect(() => admin.view(w, ctx)).not.toThrow();
+  });
+
+  test("een team met een afkorting en een uitleg; alleen het eigen team leest die", () => {
+    const { w, ctx, players: [p, q] } = world(2);
+    admin.saveTeam(w, { id: "rood", name: "R.O.O.D.", text: "Raad van Onhandige Ondercover Diensten." });
+    admin.saveEvent(w, { id: "boem", name: "De bom", then: [{ who: "me", do: "team", arg: "rood" }] }, ctx.now);
+    admin.setEvent(w, "boem", true, p!.id, ctx);
+    expect(p!.letters[0]!.text).toBe("Je hoort nu bij: R.O.O.D.");
+    expect(meView(w, p!, ctx).team).toEqual({ name: "R.O.O.D.", text: "Raad van Onhandige Ondercover Diensten." });
+    expect(JSON.stringify(meView(w, q!, ctx))).not.toContain("Onhandige");
   });
 });

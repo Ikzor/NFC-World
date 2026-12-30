@@ -1,7 +1,7 @@
 // Stories en lijnen lezen en schrijven. Je ziet de kaart zoals een speler hem krijgt, en typt er met Bewerk direct op; eronder staat in gewone zinnen wat er daarna gebeurt.
 import { effectKeys, problemsOf, type Effect, type EffectKind, type Item, type Line, type RolePick, type Task } from "../game/lines";
 import { inOrder, keyLabel, roleOf, tellBegin, tellEffects, tellGoal, tellLine } from "../game/tell";
-import { eventProblems, layersOf, leadsTo, linksOf, type EventDo, type GameEvent, type Starter, type Story, type Team } from "../game/starts";
+import { endDot, eventProblems, layersOf, leadsTo, linksOf, type EventDo, type GameEvent, type Starter, type Story, type Team } from "../game/starts";
 import type { WorldState } from "../game/engine";
 import type { AdminView } from "../game/views";
 import { cancelButton, clock, confirmButton, h, some } from "./dom";
@@ -14,6 +14,8 @@ import { act, state } from "./state";
 let draft: Line | null = null;
 /** De story die openstaat, in plaats van een lijn */
 let tale: Story | null = null;
+/** Wat er bij een team getypt is en nog niet bewaard */
+const typed = new Map<string, { name: string; text: string }>();
 /** De gebeurtenis die openstaat, in plaats van een lijn */
 let moment: GameEvent | null = null;
 /** Vanuit welke story je naar deze lijn ging */
@@ -361,7 +363,7 @@ function eventPage(v: AdminView, e: GameEvent): (Node | false)[] {
   const { by, lines, places } = linksOf(v, e.id);
   const chips = (list: { id: string }[]) => list.map(({ id: x }) => { const l = v.lines.find((y) => y.id === x)!; return button(l.name || "Zonder naam", () => open(l), "chip"); });
   const tell = (x: GameEvent["then"][number]) => `${whoName(v, x.who)} ${EVENT_ROWS.find(([d]) => d === x.do)![1]}`
-    + (x.do === "note" ? `: “${x.arg}”` : x.arg ? `: ${[...v.items, ...v.lines, ...v.teams].find((y) => y.id === x.arg)?.name ?? "..."}.` : ".");
+    + (x.do === "note" ? `: “${x.arg}”` : x.arg ? endDot(`: ${[...v.items, ...v.lines, ...v.teams].find((y) => y.id === x.arg)?.name ?? "..."}`) : ".");
   return [
     h("div", { class: "line-head" }, h("h2", {}, e.name), button("Bewerk", () => { editing = true; dirty = false; state.error = ""; drawn = ""; state.render(); }, "")),
     h("p", {}, now.happenedAt ? `Gebeurd om ${clock(now.happenedAt)}.` : "Nog niet gebeurd."),
@@ -523,13 +525,23 @@ function itemsPage(v: AdminView): HTMLElement[] {
         i && confirmButton("Verwijder", "Zeker weten?", () => void act("deleteItem", { id: i.id }))));
   };
   const team = (t: Team | null) => {
-    const name = h("input", { value: t?.name ?? "", maxlength: "40", required: true });
-    return h("form", { submit: (e) => { e.preventDefault(); void act("saveTeam", { id: t?.id ?? id("m"), name: name.value }); } }, h("label", {}, "Naam", name),
+    const key = t?.id ?? "";
+    const now = typed.get(key) ?? { name: t?.name ?? "", text: t?.text ?? "" };
+    const keep = () => { typed.set(key, { name: name.value, text: about.value }); };
+    const name = h("input", { value: now.name, maxlength: "40", required: true, input: keep });
+    const about = h("textarea", { rows: "4", maxlength: "1000", placeholder: "De hele naam, en wat je verder wilt vertellen", input: keep });
+    about.value = now.text;
+    const send = async () => {
+      if (await act("saveTeam", { id: t?.id ?? id("m"), name: name.value, text: about.value }, true)) typed.delete(key);
+      state.render();
+    };
+    return h("form", { submit: (e) => { e.preventDefault(); void send(); } }, h("label", {}, "Naam", name),
+      h("label", {}, "Uitleg", about), h("p", { class: "small" }, "Alleen wie bij dit team hoort, kan dit lezen."),
       h("div", { class: "buttons" }, h("button", { type: "submit", class: "quiet" }, t ? "Bewaar" : "Voeg toe"),
         t && confirmButton("Verwijder", "Zeker weten?", () => void act("deleteTeam", { id: t.id }))));
   };
-  return [h("h2", {}, "Teams"), h("details", { class: "panel" }, h("summary", {}, h("strong", {}, "Nieuw team")), team(null)),
-    ...v.teams.map((t) => h("details", { class: "panel" }, h("summary", {}, h("strong", {}, t.name)), team(t))),
+  return [h("h2", {}, "Teams"), h("details", { class: "panel", open: typed.has("") }, h("summary", {}, h("strong", {}, "Nieuw team")), team(null)),
+    ...v.teams.map((t) => h("details", { class: "panel", open: typed.has(t.id) }, h("summary", {}, h("strong", {}, t.name)), team(t))),
     h("h2", {}, "Spullen"), h("details", { class: "panel" }, h("summary", {}, h("strong", {}, "Iets nieuws")), form(null)),
     ...v.items.map((i) => h("details", { class: "panel" }, h("summary", {}, h("strong", {}, i.name), i.hidden && h("span", { class: "small" }, " geheim")), form(i)))];
 }

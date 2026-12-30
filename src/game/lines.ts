@@ -7,7 +7,7 @@ import {
 import { FACT_KEYS, FACTS, MINUTE, OFFERS, type Cond, type Offer } from "./content";
 import { EXAMPLES, LINES } from "./starters";
 import {
-  addStart, allHold, EVENT_DO, eventAt, eventProblems, fixedOf, handOver, holds, leadsTo, lineStart, sourcesOf, startersOf, startsAt, whereUsed, type EventDo, type GameEvent, type Story, type Team,
+  addStart, allHold, endDot, EVENT_DO, eventAt, eventProblems, fixedOf, handOver, holds, leadsTo, lineStart, sourcesOf, startersOf, startsAt, whereUsed, type EventDo, type GameEvent, type Story, type Team,
 } from "./starts";
 import type { AskView, QuestStatus, QuestView } from "./views";
 
@@ -619,7 +619,7 @@ function affect(w: WorldState, game: Game, p: Player, what: EventDo, arg: string
       else (p.waiting ??= []).push(next.id);
       break;
     }
-    case "team": joinTeam(w, p, arg); letter(p, `Je hoort nu bij: ${w.teams?.find((t) => t.id === arg)?.name ?? "niemand"}.`, ctx); told = true; break;
+    case "team": joinTeam(w, p, arg); letter(p, endDot(`Je hoort nu bij: ${w.teams?.find((t) => t.id === arg)?.name ?? "niemand"}`), ctx); told = true; break;
     case "chip": p.chips++; addLog(p, "Je krijgt een fiche.", ctx); break;
     case "hint": { const note = giveFact(game, p, ctx); if (note) { letter(p, note, ctx); told = true; } break; }
   }
@@ -1037,7 +1037,7 @@ export const linesAdmin = {
     else items[i] = item;
   },
   saveTeam(w: WorldState, raw: Record<string, unknown>) {
-    const team: Team = { id: code(raw.id), name: text(raw.name, 40) };
+    const team: Team = { id: code(raw.id), name: text(raw.name, 40), text: text(raw.text, 1000) };
     if (!team.name) throw new GameError("Geef het team een naam.");
     w.teams = put(w.teams, team, 20, "teams");
   },

@@ -382,7 +382,8 @@ function home(v: MeView): (HTMLElement | false | null | undefined)[] {
     h("details", { class: "panel identity", id: "identity" },
       h("summary", {}, "Jouw geheime identiteit"),
       h("p", { class: "codename" }, v.codename),
-      v.team && h("p", {}, "Team: ", h("strong", {}, v.team)),
+      v.team && (v.team.text ? h("details", { id: "team" }, h("summary", {}, "Team: ", h("strong", {}, v.team.name)), h("p", { class: "story" }, v.team.text))
+        : h("p", {}, "Team: ", h("strong", {}, v.team.name))),
       factList(v.cover),
       h("p", { class: "small" }, "Noemt iemand je codenaam? Dan laat je je ID-kaart scannen.")),
     h("details", { class: "panel" }, h("summary", {}, "Jouw dossier"),

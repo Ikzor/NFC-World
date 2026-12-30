@@ -6,7 +6,7 @@ import {
 import {
   addStarters, arrive, cardBusy, closeAt, forgetSpot, freePlaces, freeStarts, itemOf, joinTeam, keepSpot, linesAdmin, linesView, newSpot, nextLineTime, questsOf, stopRuns, takeLine, tick, type Item, type Line, type Run, type Spot,
 } from "./lines";
-import { allHold, condProblem, FIXED, handOver, startsAt, type FixedId, type GameEvent, type Story, type Team } from "./starts";
+import { allHold, condProblem, endDot, FIXED, handOver, startsAt, type FixedId, type GameEvent, type Story, type Team } from "./starts";
 import { EXAMPLES } from "./starters";
 import type { AdminView, CardView, MeView } from "./views";
 
@@ -754,7 +754,7 @@ function receive(w: WorldState, game: Game, player: Player, o: Offer, ctx: Ctx):
     case "picklock": player.picklocks++; return "Je hebt een loper. Daarmee open je één kluisje.";
     case "disguise": player.disguises++; return "Je hebt een vermomming: een zonnebril met een snor eraan.";
     case "note": if (!player.notes.includes(o.arg)) player.notes.unshift(o.arg); return o.arg;
-    case "team": joinTeam(w, player, o.arg); return `Je hoort nu bij: ${w.teams!.find((t) => t.id === o.arg)!.name}.`;
+    case "team": joinTeam(w, player, o.arg); return endDot(`Je hoort nu bij: ${w.teams!.find((t) => t.id === o.arg)!.name}`);
     case "line": takeLine(w, game, player, o.arg, ctx); return "Je hebt een nieuwe opdracht.";
     case "item": {
       const item = itemOf(w, o.arg)!;
@@ -853,7 +853,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
   return {
     talk: game.talk,
     name: player.name, present: player.present, recovery: player.recovery, reachable: canReach(game, player.id),
-    codename: player.codename, team: w.teams?.find((t) => t.id === player.team)?.name ?? null,
+    codename: player.codename, team: teamView(w, player),
     cover: FACT_KEYS.map((f) => factView(player, f)),
     hasPass: owns(w, game, player.id, "pass"),
     picklocks: player.picklocks,
@@ -1119,3 +1119,8 @@ export const admin = {
     };
   },
 };
+
+function teamView(w: WorldState, player: Player): MeView["team"] {
+  const team = w.teams?.find((t) => t.id === player.team);
+  return team ? { name: team.name, text: team.text ?? "" } : null;
+}

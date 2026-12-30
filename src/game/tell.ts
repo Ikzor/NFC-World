@@ -51,7 +51,7 @@ function plainEffect(line: Line, e: Effect, t: Things): string {
 }
 
 export const tellEffects = (line: Line, effects: Effect[], t: Things) =>
-  effects.map((e) => tellEffect(line, e, t)).map((s) => (/[.!?]”$/.test(s) ? s : `${s}.`)).join(" ");
+  effects.map((e) => tellEffect(line, e, t)).map((s) => (/[.!?]”$|\.$/.test(s) ? s : `${s}.`)).join(" ");
 
 /** Hoe een uitkomst heet: "Lukt het", "Mislukt het" of de keuze */
 export function keyLabel(line: Line, task: Task, key: string, t: Things): string {

@@ -40,7 +40,7 @@ export interface MeView {
   /** Meldingen staan aan, op welke telefoon of in welke browser dan ook */
   reachable: boolean;
   codename: string;
-  team: string | null;
+  team: { name: string; text: string } | null;
   cover: { label: string; value: string }[];
   hasPass: boolean;
   picklocks: number;
