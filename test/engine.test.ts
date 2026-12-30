@@ -3,6 +3,8 @@ import {
   actAtPlace, admin, answerPass, claimCard, crackLocker, emptyWorld, join, leave, meView, openLocker, recover, releasePings, scan,
   setPresent, upgrade, writeInBook, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
+import { problemsOf } from "../src/game/lines";
+import { story } from "./fixture";
 
 const MIN = 60_000;
 const ping = (w: WorldState, ctx: Ctx) => admin.addPing(w, { kind: "hint", text: "", at: null, repeat: null }, ctx);
@@ -53,6 +55,18 @@ function duel() {
   const [hunter, rival, contact] = s.players as [Player, Player, Player];
   return { ...s, hunter, rival, contact };
 }
+
+const start = (n = 5) => {
+  const s = setup(n, 1, true);
+  const at = (action: string) => s.w.cards.find((c) => c.action === action)!.code;
+  const go = (p: Player, action: string) => {
+    const v = scan(s.w, p, at(action), s.ctx);
+    if (v.kind !== "place") throw new Error();
+    return v;
+  };
+  const code = (p: Player) => p.codename;
+  return { ...s, at, go, code };
+};
 
 test("de set vraagt geen aantal spelers; aanvullen laat alles staan en passen komen los erbij", () => {
   const ctx = seeded(1);
@@ -206,17 +220,6 @@ test("aanmelden: naam uniek, alleen via gamekaart, herstelcode werkt", () => {
 });
 
 describe("locaties", () => {
-  const start = (n = 5) => {
-    const s = setup(n, 1, true);
-    const at = (action: string) => s.w.cards.find((c) => c.action === action)!.code;
-    const go = (p: Player, action: string) => {
-      const v = scan(s.w, p, at(action), s.ctx);
-      if (v.kind !== "place") throw new Error();
-      return v;
-    };
-    const code = (p: Player) => p.codename;
-    return { ...s, at, go, code };
-  };
   test("je ziet de laatste drie anderen en komt er zelf bij", () => {
     const s = start();
     for (const p of s.players) { s.ctx.now += 1000; s.go(p, "balcony"); }
@@ -240,8 +243,8 @@ describe("locaties", () => {
     const s = start();
     const [a, b] = s.players as [Player, Player];
     s.go(a, "stock");
-    actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx);
-    expect(() => actAtPlace(s.w, a, s.at("stock"), { what: "use" }, s.ctx)).toThrow(/nog niet/);
+    actAtPlace(s.w, a, s.at("stock"), { what: "use", offer: "disguise" }, s.ctx);
+    expect(() => actAtPlace(s.w, a, s.at("stock"), { what: "use", offer: "disguise" }, s.ctx)).toThrow(/nog niet/);
     s.go(a, "stock");
     expect(a.disguises).toBe(1);
     s.go(a, "coats");
@@ -286,39 +289,137 @@ describe("locaties", () => {
     const s = start();
     const p = s.players[0]!;
     s.go(p, "bar");
-    expect(() => actAtPlace(s.w, p, s.at("lab"), { what: "use" }, s.ctx)).toThrow(/Scan de locatie/);
+    expect(() => actAtPlace(s.w, p, s.at("lab"), { what: "use", offer: "picklock" }, s.ctx)).toThrow(/Scan de locatie/);
     s.go(p, "lab");
-    actAtPlace(s.w, p, s.at("lab"), { what: "use" }, s.ctx);
+    actAtPlace(s.w, p, s.at("lab"), { what: "use", offer: "picklock" }, s.ctx);
     expect([p.picklocks, p.chips]).toEqual([1, 0]);
-    expect(() => actAtPlace(s.w, p, s.at("bar"), { what: "use" }, s.ctx)).toThrow(/geen fiche/);
+    expect(() => actAtPlace(s.w, p, s.at("bar"), { what: "use", offer: "hint" }, s.ctx)).toThrow(/geen fiche/);
     p.chips = 1;
     s.go(s.players[1]!, "coats");
     expect(actAtPlace(s.w, p, s.at("bar"), { what: "peek", place: s.at("coats") }, s.ctx).message).toContain(s.code(s.players[1]!));
     // De WC is gewoon een plek: je laat er alleen een spoor achter
-    expect(s.go(p, "mailbox")).toMatchObject({ button: null, trace: "visible" });
-    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "use" }, s.ctx)).toThrow();
+    expect(s.go(p, "mailbox")).toMatchObject({ offers: [], trace: "visible" });
+    expect(() => actAtPlace(s.w, p, s.at("mailbox"), { what: "use", offer: "hint" }, s.ctx)).toThrow();
   });
 
   test("beheer: aanvullen, hernoemen, uitzetten", () => {
     const s = start();
     admin.addPlaces(s.w, s.ctx);
     expect(s.w.cards.filter((c) => c.kind === "place")).toHaveLength(10);
-    admin.setPlace(s.w, s.at("stock"), " De  zolder ", "stock", false, "");
+    admin.savePlace(s.w, { code: s.at("stock"), name: " De  zolder ", action: "stock", enabled: false }, s.ctx);
     expect(s.go(s.players[0]!, "stock")).toMatchObject({ name: "De zolder", active: false });
     expect(s.game.visits).toHaveLength(0);
-    expect(() => admin.setPlace(s.w, s.at("stock"), "", "stock", true, "")).toThrow(/naam/);
+    expect(() => admin.savePlace(s.w, { code: s.at("stock"), name: "", action: "stock", enabled: true }, s.ctx)).toThrow(/naam/);
   });
 
   test("na een halfuur mag een actie weer", () => {
     const s = start();
     const p = s.players[0]!;
     s.go(p, "stock");
-    actAtPlace(s.w, p, s.at("stock"), { what: "use" }, s.ctx);
-    expect(s.go(p, "stock").againAt).toBe(s.ctx.now + 30 * MIN);
+    actAtPlace(s.w, p, s.at("stock"), { what: "use", offer: "disguise" }, s.ctx);
+    expect(s.go(p, "stock").offers[0]!.againAt).toBe(s.ctx.now + 30 * MIN);
     s.ctx.now += 30 * MIN;
-    expect(s.go(p, "stock").againAt).toBeNull();
-    actAtPlace(s.w, p, s.at("stock"), { what: "use" }, s.ctx);
+    expect(s.go(p, "stock").offers[0]!.againAt).toBeNull();
+    actAtPlace(s.w, p, s.at("stock"), { what: "use", offer: "disguise" }, s.ctx);
     expect(p.disguises).toBe(2);
+  });
+});
+
+describe("locaties zelf inrichten", () => {
+  const knop = (get: string, more: object = {}) => ({ id: get, get, arg: "", label: "", cost: 0, wait: 0, ...more });
+  function ball(offers: object[], more: object = {}) {
+    const s = start();
+    admin.importLines(s.w, story);
+    admin.savePlace(s.w, { name: "De balzaal", action: "plain", story: "Glad parket.", enabled: true, offers, ...more }, s.ctx);
+    const { code } = s.w.cards.at(-1)!;
+    const p = s.players[0]!;
+    const view = () => { const v = scan(s.w, p, code, s.ctx); if (v.kind !== "place") throw new Error("geen locatie"); return v; };
+    const use = (offer: string) => actAtPlace(s.w, p, code, { what: "use", offer }, s.ctx).message;
+    return { ...s, code, p, view, use };
+  }
+
+  test("elke soort knop geeft wat erop staat", () => {
+    const s = ball([knop("hint"), knop("item", { arg: "steen" }), knop("chip"), knop("picklock"), knop("disguise"), knop("note", { arg: "Kijk omhoog." })]);
+    expect(s.view()).toMatchObject({ name: "De balzaal", text: "Glad parket.", trace: "visible" });
+    const chips = s.p.chips;
+    expect(s.use("item")).toBe("Je hebt nu: De steen. Grijs.");
+    for (const o of ["hint", "chip", "picklock", "disguise", "note"]) s.use(o);
+    expect(s.p).toMatchObject({ items: ["steen"], chips: chips + 1, picklocks: 1, disguises: 1 });
+    expect(s.p.notes).toContain("Kijk omhoog.");
+    expect(s.p.notes).toHaveLength(2);
+  });
+
+  test("prijs, één keer per speler en wachttijd", () => {
+    const s = ball([knop("picklock", { cost: 2, wait: null }), knop("chip", { wait: 10 })]);
+    s.view();
+    s.p.chips = 1;
+    expect(() => s.use("picklock")).toThrow(/niet genoeg/);
+    s.use("chip");
+    expect(() => s.use("chip")).toThrow(/nog niet/);
+    s.use("picklock");
+    expect(s.p.chips).toBe(0);
+    s.p.chips = 5;
+    expect(() => s.use("picklock")).toThrow(/één keer/);
+    expect(s.view().offers.map((o) => [o.gone, o.againAt !== null])).toEqual([[true, false], [false, true]]);
+    s.ctx.now += 10 * MIN;
+    s.use("chip");
+  });
+
+  test("een lijn aannemen; lukt het niet, dan kost het niets", () => {
+    const s = ball([knop("line", { arg: "een", cost: 1 })]);
+    s.view();
+    s.p.chips = 2;
+    expect(s.use("line")).toMatch(/nieuwe opdracht/);
+    expect(s.p.chips).toBe(1);
+    expect(s.game.runs.filter((r) => r.line === "een" && r.people.a === s.p.id)).toHaveLength(1);
+    expect(() => s.use("line")).toThrow(/Kom later/);
+    expect(s.p.chips).toBe(1);
+    s.w.lines!.find((l) => l.id === "een")!.on = false;
+    expect(s.view().offers).toEqual([]);
+  });
+
+  test("alleen kluisjes met een knop houdt ook een bezoek bij", () => {
+    const s = setup();
+    const card = s.w.cards.find((c) => c.action === "lockers")!;
+    admin.savePlace(s.w, { code: card.code, name: "De kluisjes", action: "lockers", enabled: true, offers: [knop("chip")] }, s.ctx);
+    scan(s.w, s.players[0]!, card.code, s.ctx);
+    expect(actAtPlace(s.w, s.players[0]!, card.code, { what: "use", offer: "chip" }, s.ctx).message).toMatch(/fiche/);
+  });
+
+  test("hernoemen en van soort wisselen breekt geen lijn", () => {
+    const s = ball([]);
+    const bar = s.at("bar");
+    const save = (name: string, action: string) => admin.savePlace(s.w, { code: bar, name, action, story: "", enabled: true, offers: [] }, s.ctx);
+    const line = () => problemsOf(s.w, s.w.lines!.find((l) => l.id === "een")!);
+    const before = line();
+    s.w.lines!.find((l) => l.id === "een")!.tasks[0]!.text = "Ga naar {bar}.";
+    save("De kelder", "plain");
+    s.w.lines!.find((l) => l.id === "een")!.tasks[1]!.text = "Ga naar {de kelder}.";
+    save("De zolder", "plain");
+    expect(line()).toEqual(before);
+    expect(s.w.spots!.find((x) => x.id === "BAR")!.card).toBe(bar);
+    expect(() => save("De balzaal", "plain")).toThrow(/al een locatie/);
+  });
+
+  test("weghalen: een eigen plek verdwijnt helemaal, tenzij een lijn hem noemt", () => {
+    const s = ball([]);
+    expect(s.w.spots!.some((x) => x.id === "BALZAAL")).toBe(true);
+    admin.deleteCard(s.w, s.code);
+    expect(s.w.spots!.some((x) => x.id === "BALZAAL")).toBe(false);
+    admin.savePlace(s.w, { name: "De balzaal", action: "plain", enabled: true, offers: [] }, s.ctx);
+    s.w.lines!.find((l) => l.id === "een")!.tasks[0]!.text = "Dans in {de balzaal}.";
+    admin.deleteCard(s.w, s.w.cards.at(-1)!.code);
+    expect(s.w.spots!.find((x) => x.id === "BALZAAL")).toMatchObject({ card: null });
+    admin.deleteCard(s.w, s.at("coats"));
+    admin.createSet(s.w, s.ctx);
+    expect(s.w.cards.some((c) => c.action === "coats")).toBe(false);
+  });
+
+  test("vreemde invoer: hooguit zes knoppen, en geen rare getallen", () => {
+    const s = ball([knop("onzin", { cost: -4, wait: 1.5 })]);
+    expect(s.w.cards.at(-1)!.offers).toEqual([{ id: "onzin", get: "hint", arg: "", label: "", cost: 0, wait: 0 }]);
+    expect(() => ball(Array.from({ length: 7 }, (_, i) => knop("hint", { id: `h${i}` })))).toThrow(/hooguit 6/);
+    expect(() => ball([knop("hint"), knop("hint")])).toThrow(/dezelfde code/);
   });
 });
 

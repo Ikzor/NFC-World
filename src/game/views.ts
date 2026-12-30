@@ -1,5 +1,5 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
-import type { PlaceAction, TextKey } from "./content";
+import type { Offer, PlaceAction, TextKey } from "./content";
 import type { Item, Line, Problem, QuestState, Spot } from "./lines";
 import type { CardKind, PingKind, SecretContent } from "./engine";
 
@@ -78,7 +78,9 @@ export type CardView =
       kind: "place"; name: string; action: PlaceAction; text: string; notices: string[]; active: boolean;
       visitors: Visitor[];
       trace: Trace | null;
-      button: string | null; cost: number; againAt: number | null; chipAt: number | null;
+      /** gone: dit kon maar één keer */
+      offers: { id: string; label: string; cost: number; againAt: number | null; gone: boolean }[];
+      chipAt: number | null;
       /** Van wie er kluisjes zijn */
       lockers: { id: string; name: string }[];
       /** Berichtjes in het gastenboek, nieuwste eerst */
@@ -117,7 +119,7 @@ export interface AdminView {
   }[];
   cards: {
     code: string; kind: CardKind; number: number; written: boolean;
-    place: string; content: SecretContent; item?: string; name?: string; action?: PlaceAction; enabled?: boolean; story?: string; owner: string | null;
+    place: string; content: SecretContent; item?: string; name?: string; action?: PlaceAction; enabled?: boolean; offers?: Offer[]; story?: string; owner: string | null;
   }[];
   game: null | {
     talk: boolean; nextRound: number | null;

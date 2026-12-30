@@ -1,31 +1,9 @@
 // Tabblad Kaartjes: maken, schrijven, en kiezen wat elk kaartje doet
-import { PLACE_ACTIONS, PLACES } from "../game/content";
 import type { AdminView } from "../game/views";
 import { confirmButton, h } from "./dom";
 import { nfcSupported } from "./nfc";
 import { act, cardName, cardUrl, type CardRow } from "./state";
 import { checkCards, wipeCards, writeCards } from "./writer";
-
-function actionSelect(chosen?: string) {
-  return h("select", {}, ...PLACE_ACTIONS.map((a) => h("option", { value: a, selected: a === chosen }, PLACES[a].label)));
-}
-
-function placeForm(c: CardRow): HTMLElement {
-  const name = h("input", { value: c.name!, maxlength: "30", required: true });
-  const action = actionSelect(c.action);
-  const enabled = h("input", { type: "checkbox", checked: !!c.enabled });
-  const story = h("textarea", { rows: "3", maxlength: "500", placeholder: PLACES[c.action!].text });
-  story.value = c.story ?? "";
-  return h("details", {}, h("summary", {}, c.enabled ? PLACES[c.action!].label : "Doet niet mee"),
-    h("form", { submit: (e) => {
-      e.preventDefault();
-      void act("setPlace", { code: c.code, name: name.value, action: action.value, enabled: enabled.checked, story: story.value });
-    } },
-      h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
-      h("label", {}, "Eigen omschrijving", story),
-      h("label", { class: "check" }, enabled, "Doet mee"),
-      h("button", { type: "submit", class: "quiet" }, "Bewaar")));
-}
 
 function propForm(c: CardRow): HTMLElement {
   const name = h("input", { value: c.name!, maxlength: "30", required: true });
@@ -57,26 +35,6 @@ function spotsPanel(v: AdminView): HTMLElement {
         h("label", {}, "Naam", name), h("button", { type: "submit", class: "quiet" }, "Voeg toe"))));
 }
 
-function placesPanel(v: AdminView): HTMLElement {
-  const places = v.cards.filter((c) => c.kind === "place");
-  const missing = PLACE_ACTIONS.filter((a) => !places.some((c) => c.action === a)).length;
-  // De kluisjes horen bij de set, dus die tellen niet als begin
-  const none = places.every((c) => c.action === "lockers" || c.action === "guestbook");
-  const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De zolder" });
-  const action = actionSelect();
-  return h("section", { class: "panel" }, h("h2", {}, "Locaties"),
-    h("p", {}, none
-      ? "Leg kaartjes op plekken in huis waar spelers informatie en fiches halen, en sporen achterlaten."
-      : `${places.filter((c) => c.enabled).length} van de ${places.length} locaties doen mee. Naam, soort en aan of uit kies je hieronder per locatie.`),
-    h("p", { class: "small" }, "Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen."),
-    missing > 0 && h("button", { type: "button", click: () => void act("addPlaces") },
-      none ? `Maak de ${missing} locaties` : missing === 1 ? "Voeg de ontbrekende locatie toe" : `Voeg de ${missing} ontbrekende locaties toe`),
-    h("details", {}, h("summary", {}, "Eigen locatie toevoegen"),
-      h("form", { submit: (e) => { e.preventDefault(); void act("addPlace", { name: name.value, action: action.value }); } },
-        h("label", {}, "Naam", name), h("label", {}, "Wat kun je er doen", action),
-        h("button", { type: "submit", class: "quiet" }, "Voeg toe"))));
-}
-
 function cardRow(v: AdminView, c: CardRow): HTMLElement {
   const supported = nfcSupported();
   const place = h("input", { value: c.place, maxlength: "120", placeholder: "Bijv. waar de kou nooit weggaat" });
@@ -98,7 +56,6 @@ function cardRow(v: AdminView, c: CardRow): HTMLElement {
       submit: (e) => { e.preventDefault(); void act("setSecret", { code: c.code, place: place.value, content: content.value, item: item.value, story: story.value }); },
     }, h("label", {}, "Raadsel over de verstopplek", place), h("label", {}, "Wat lees je als je hem vindt", story), h("label", {}, "Wat krijg je erbij", content), h("label", {}, "Welke spullen", item),
       h("button", { type: "submit", class: "quiet" }, "Bewaar")),
-    c.kind === "place" && placeForm(c),
     c.kind === "prop" && propForm(c),
     h("details", {}, h("summary", {}, "Link en meer"),
       h("p", { class: "link" }, h("a", { href: cardUrl(c), target: "_blank" }, cardUrl(c))),
@@ -135,7 +92,7 @@ function passesPanel(v: AdminView): HTMLElement {
 export function cardsTab(v: AdminView): (HTMLElement | false)[] {
   const empty = v.cards.filter((c) => !c.written);
   const has = (kind: CardRow["kind"]) => v.cards.some((c) => c.kind === kind);
-  const incomplete = !has("game") || !has("door") || !has("pass") || !v.cards.some((c) => c.action === "lockers");
+  const incomplete = !has("game") || !has("door") || !has("pass") || !has("secret");
   return [
     !nfcSupported() && h("p", { class: "message bad" },
       "Deze browser kan geen kaartjes schrijven. Open deze pagina in Chrome op een Android-telefoon, via https. Je kunt ook elke link kopiëren en schrijven met NFC Tools."),
@@ -150,7 +107,6 @@ export function cardsTab(v: AdminView): (HTMLElement | false)[] {
       incomplete && h("button", { type: "button", click: () => void act("createSet") }, v.cards.length ? "Vul de set aan" : "Maak de set"),
       v.cards.length > 0 && h("p", { class: "small" }, "Bestaande kaartjes blijven geldig, ook in een nieuw spel.")),
     v.cards.length > 0 && passesPanel(v),
-    placesPanel(v),
     spotsPanel(v),
     nfcSupported() && h("section", { class: "panel" }, h("h2", {}, "Kaartjes leegmaken"),
       h("p", { class: "small" }, v.game && !v.game.talk

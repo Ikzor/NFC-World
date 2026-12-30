@@ -1,10 +1,10 @@
 // Alle spelregels. Geen netwerk, opslag of klok: tijd en toeval komen binnen via Ctx,
 // zodat elke regel te testen is.
 import {
-  CODENAME_FIRST, CODENAME_LAST, FACT_KEYS, FACTS, MINUTE, PLACE_ACTIONS, PLACES, TEXT_KEYS, TEXTS, type FactKey, type PlaceAction, type TextKey,
+  CODENAME_FIRST, CODENAME_LAST, FACT_KEYS, FACTS, MINUTE, OFFERS, offersOf, PLACE_ACTIONS, placeText, PLACES, STANDARD, TEXT_KEYS, TEXTS, type FactKey, type Offer, type OfferGet, type PlaceAction, type TextKey,
 } from "./content";
 import {
-  addStarters, arrive, cardBusy, itemOf, linesAdmin, linesView, newSpot, nextLineTime, questsOf, stopRuns, tick, type Item, type Line, type Run, type Spot,
+  addStarters, arrive, cardBusy, forgetSpot, itemOf, keepSpot, linesAdmin, linesView, newSpot, nextLineTime, questsOf, stopRuns, takeLine, tick, type Item, type Line, type Run, type Spot,
 } from "./lines";
 import type { AdminView, CardView, MeView } from "./views";
 
@@ -50,6 +50,8 @@ export interface Card {
   name?: string;
   action?: PlaceAction;
   enabled?: boolean;
+  /** Knoppen op een locatie; ontbreekt dit, dan die van de soort */
+  offers?: Offer[];
   /** Eigen tekst: bij een locatie de omschrijving, bij een geheime kaart wat je leest als je hem vindt */
   story?: string;
 }
@@ -101,7 +103,7 @@ export interface Player {
   disguises: number;
   /** Vanaf wanneer je weer aan de roulettetafel mag */
   chipAt: number;
-  /** Kaartcode -> wanneer je de actie daar het laatst deed */
+  /** "kaartcode:knop" -> wanneer je die daar het laatst gebruikte */
   used: Record<string, number>;
 }
 
@@ -572,7 +574,7 @@ export function scan(w: WorldState, player: Player, code: string, ctx: Ctx): Car
 
   if (card.kind === "place") {
     return placeView(w, game, player, card, ctx, card.enabled
-      ? [...arrive(w, game, player, code, ctx), ...(hasTraces(w) && card.action !== "guestbook" ? visit(w, game, player, code, ctx, card.action) : [])] : []);
+      ? [...arrive(w, game, player, code, ctx), ...(hasTraces(w) && card.action !== "guestbook" ? visit(w, game, player, code, ctx, card) : [])] : []);
   }
 
   const ownerId = game.owners[code];
@@ -610,7 +612,7 @@ export function openLocker(w: WorldState, player: Player, code: string, ownerId:
 /** Locaties die meespelen. Het gastenboek is alleen voor de leuk, dus daar komt geen missie, spoor of fiche. */
 export const openPlaces = (w: WorldState) => w.cards.filter((c) => c.kind === "place" && c.enabled && c.action !== "guestbook");
 /** Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen */
-const hasTraces = (w: WorldState) => openPlaces(w).some((c) => c.action !== "lockers");
+const hasTraces = (w: WorldState) => openPlaces(w).some((c) => c.action !== "lockers" || offersOf(c).length > 0);
 /** Alles met een bezoekerslijst */
 const traceable = (w: WorldState): { code: string; name: string }[] =>
   hasTraces(w) ? openPlaces(w).map((c) => ({ code: c.code, name: c.name! })) : [];
@@ -632,7 +634,8 @@ const visitOf = (game: Game, playerId: string, code: string) =>
   game.visits.find((v) => v.code === code && v.playerId === playerId);
 
 /** Legt het bezoek vast. Geeft meldingen terug over wat daardoor gebeurde. */
-function visit(w: WorldState, game: Game, player: Player, code: string, ctx: Ctx, action?: PlaceAction): string[] {
+function visit(w: WorldState, game: Game, player: Player, code: string, ctx: Ctx, card: Card): string[] {
+  const { action } = card;
   const notices: string[] = [];
   let own = visitOf(game, player.id, code);
   if (!own) {
@@ -644,7 +647,7 @@ function visit(w: WorldState, game: Game, player: Player, code: string, ctx: Ctx
   if (own.trace === "visible" || ctx.now - (own.hiddenAt ?? 0) >= HIDDEN_FOR) {
     own.trace = "visible";
     delete own.alias;
-    if (player.disguises > 0 && action !== "stock") {
+    if (player.disguises > 0 && !offersOf(card).some((o) => o.get === "disguise")) {
       player.disguises--;
       Object.assign(own, { trace: "disguised", alias: newCodename(game, ctx), hiddenAt: ctx.now });
       notices.push(`Je vermomming werkt. Anderen zien hier ${own.alias}.`);
@@ -669,15 +672,15 @@ function visit(w: WorldState, game: Game, player: Player, code: string, ctx: Ctx
 
 function placeView(w: WorldState, game: Game, player: Player, card: Card, ctx: Ctx, notices: string[] = []): CardView {
   const action = card.action!;
-  const def = PLACES[action];
   const elsewhere = traceable(w).filter((c) => c.code !== card.code);
   return {
-    kind: "place", name: card.name!, action, text: card.story ?? def.text, notices,
+    kind: "place", name: card.name!, action, text: placeText(card), notices,
     active: !!card.enabled,
     visitors: visitorsAt(game, player, card.code),
     trace: visitOf(game, player.id, card.code)?.trace ?? null,
-    button: def.button, cost: def.cost,
-    againAt: againAt(player, card, ctx),
+    offers: card.enabled ? offersOf(card).filter((o) => !offerProblem(w, o)).map((o) => ({
+      id: o.id, label: o.label || OFFERS[o.get].button, cost: o.cost, ...lastUse(player, card, o, ctx),
+    })) : [],
     chipAt: action === "roulette" ? future(player.chipAt, ctx) : null,
     lockers: action !== "lockers" ? [] : game.players.filter((p) => p.present && p.id !== player.id)
       .map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -703,14 +706,45 @@ export function writeInBook(w: WorldState, player: Player, code: string, raw: st
   return { card: placeView(w, game, player, card, ctx), message: "Je berichtje staat in het gastenboek." };
 }
 
-/** Vanaf wanneer de actie hier weer mag; null als het nu kan */
-const againAt = (player: Player, card: Card, ctx: Ctx) => {
-  const wait = card.kind === "place" ? PLACES[card.action!].wait : 0;
-  return wait > 0 && player.used[card.code] !== undefined ? future(player.used[card.code]! + wait * MINUTE, ctx) : null;
+/** Wat er nog mist aan een knop; spelers zien hem dan niet */
+export function offerProblem(w: Pick<WorldState, "items" | "lines">, o: Offer): string | null {
+  if (o.get === "note" && !o.arg) return "Schrijf de tekst die je leest.";
+  if (o.get === "item" && !w.items?.some((i) => i.id === o.arg)) return "Kies de spullen.";
+  if (o.get !== "line") return null;
+  const line = w.lines?.find((l) => l.id === o.arg);
+  return !line ? "Kies een lijn." : line.on ? null : `De lijn “${line.name}” doet nu niet mee.`;
+}
+
+const usedKey = (card: Card, o: Offer) => `${card.code}:${o.id}`;
+/** gone: dit kon maar één keer. againAt: vanaf dan kan het weer. */
+const lastUse = (player: Player, card: Card, o: Offer, ctx: Ctx): { gone: boolean; againAt: number | null } => {
+  const at = player.used[usedKey(card, o)];
+  return { gone: at !== undefined && o.wait === null, againAt: at !== undefined && o.wait ? future(at + o.wait * MINUTE, ctx) : null };
 };
 
+/** Geeft wat er bij een knop hoort en vertelt wat het was. Gaat het niet, dan is er ook niets betaald. */
+function receive(w: WorldState, game: Game, player: Player, o: Offer, ctx: Ctx): string {
+  switch (o.get) {
+    case "chip": player.chips++; return "Je pakt een fiche.";
+    case "picklock": player.picklocks++; return "Je hebt een loper. Daarmee open je één kluisje.";
+    case "disguise": player.disguises++; return "Je hebt een vermomming: een zonnebril met een snor eraan.";
+    case "note": if (!player.notes.includes(o.arg)) player.notes.unshift(o.arg); return o.arg;
+    case "line": takeLine(w, game, player, o.arg, ctx); return "Je hebt een nieuwe opdracht.";
+    case "item": {
+      const item = itemOf(w, o.arg)!;
+      player.items.push(item.id);
+      return item.hidden ? "Er lijkt niets te liggen." : `Je hebt nu: ${item.name}.${item.text ? ` ${item.text}` : ""}`;
+    }
+    case "hint": {
+      const note = giveFact(game, player, ctx);
+      if (!note) throw new GameError(o.cost > 0 ? "Er is niets nieuws te weten. Je houdt je fiches." : "Er is hier niets nieuws te weten.");
+      return note;
+    }
+  }
+}
+
 export type PlaceMove =
-  | { what: "use" }
+  | { what: "use"; offer: string }
   | { what: "wipe" }
   | { what: "collect" }
   | { what: "peek"; place: string }
@@ -724,8 +758,11 @@ export function actAtPlace(w: WorldState, player: Player, code: string, move: Pl
   if (!own) throw new GameError("Scan de locatie eerst.");
   const done = (message: string) =>
     ({ card: placeView(w, game, player, card, ctx), message });
-  const pay = (chips: number) => {
+  const checkChips = (chips: number) => {
     if (player.chips < chips) throw new GameError(chips === 1 ? "Je hebt geen fiche." : `Je hebt niet genoeg fiches. Dit kost er ${chips}.`);
+  };
+  const pay = (chips: number) => {
+    checkChips(chips);
     player.chips -= chips;
   };
 
@@ -740,10 +777,6 @@ export function actAtPlace(w: WorldState, player: Player, code: string, move: Pl
   const only = (wanted: PlaceAction) => {
     if (action !== wanted) throw new GameError("Dat kan hier niet.");
   };
-  const checkUse = () => {
-    if (againAt(player, card, ctx)) throw new GameError("Dat kan nog niet. Kom later terug.");
-  };
-  const countUse = () => { player.used[code] = ctx.now; };
 
   switch (move.what) {
     case "collect":
@@ -766,37 +799,22 @@ export function actAtPlace(w: WorldState, player: Player, code: string, move: Pl
       only("bar");
       const place = traceable(w).find((c) => c.code === move.place && c.code !== code);
       if (!place) throw new GameError("Kies een andere locatie.");
-      pay(PLACES.bar.cost);
+      pay(1);
       const names = visitorsAt(game, player, place.code).map((v) => v.name);
       return done(names.length > 0 ? `${place.name}: ${names.join(", ")}.` : `${place.name}: daar is niemand gezien.`);
     }
-    case "use":
-      checkUse();
-      switch (action) {
-        case "bar": {
-          if (player.chips < PLACES.bar.cost) throw new GameError("Je hebt geen fiche.");
-          const note = giveFact(game, player, ctx);
-          if (!note) throw new GameError("De barman weet niets nieuws. Je houdt je fiche.");
-          pay(PLACES.bar.cost);
-          return done(note);
-        }
-        case "lab":
-          pay(PLACES.lab.cost);
-          countUse();
-          player.picklocks++;
-          return done("Je loper is klaar. Voorzichtig, hij is nog warm.");
-        case "stock":
-          countUse();
-          player.disguises++;
-          return done("Je hebt een vermomming: een zonnebril met een snor eraan.");
-        case "coats": {
-          const note = giveFact(game, player, ctx);
-          if (!note) throw new GameError("Je vindt alleen een oud bonnetje.");
-          countUse();
-          return done(note);
-        }
-        default: throw new GameError("Dat kan hier niet.");
-      }
+    case "use": {
+      const o = offersOf(card).find((x) => x.id === move.offer);
+      if (!o || offerProblem(w, o)) throw new GameError("Dat kan hier niet.");
+      const { gone, againAt } = lastUse(player, card, o, ctx);
+      if (gone) throw new GameError("Dat kon hier maar één keer.");
+      if (againAt) throw new GameError("Dat kan nog niet. Kom later terug.");
+      checkChips(o.cost);
+      const message = receive(w, game, player, o, ctx);
+      pay(o.cost);
+      player.used[usedKey(card, o)] = ctx.now;
+      return done(message);
+    }
   }
 }
 
@@ -862,6 +880,20 @@ function checkPlace(rawName: string, action: string): { name: string; action: Pl
 
 const cleanStory = (story: string) => story.trim().slice(0, 500) || undefined;
 
+const MAX_OFFERS = 6;
+function cleanOffers(raw: unknown): Offer[] {
+  const list = Array.isArray(raw) ? raw as Record<string, unknown>[] : [];
+  if (list.length > MAX_OFFERS) throw new GameError(`Een locatie heeft hooguit ${MAX_OFFERS} knoppen.`);
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const whole = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : 0);
+  const offers = list.filter((o) => !!o && typeof o === "object").map((o): Offer => ({
+    id: text(o.id, 40), get: (Object.keys(OFFERS) as OfferGet[]).find((g) => g === o.get) ?? "hint", arg: text(o.arg, 400),
+    label: text(o.label, 40), cost: whole(o.cost, 20), wait: o.wait === null ? null : whole(o.wait, 1440),
+  }));
+  if (offers.some((o) => !o.id) || new Set(offers.map((o) => o.id)).size < offers.length) throw new GameError("Twee knoppen hebben dezelfde code.");
+  return offers;
+}
+
 export const admin = {
   /** Leeg of gelijk aan de beginwaarde betekent: gebruik de beginwaarde */
   setTexts(w: WorldState, input: Record<string, unknown>) {
@@ -885,7 +917,7 @@ export const admin = {
     for (const kind of ["game", "door"] as const) if (count(kind) === 0) addCard(w, kind, ctx);
     for (let i = 0; i < passes; i++) addCard(w, "pass", ctx);
     while (count("secret") < 2) addCard(w, "secret", ctx);
-    if (!w.cards.some((c) => c.action === "lockers")) admin.addPlace(w, PLACES.lockers.name, "lockers", ctx);
+    if (!w.cards.some((c) => c.kind === "place")) admin.addPlace(w, PLACES.lockers.name, "lockers", ctx);
   },
   addCards(w: WorldState, kind: CardKind, count: number, ctx: Ctx) {
     if (!Number.isInteger(count) || count < 1 || count > MAX_PLAYERS) throw new GameError(`Maak 1 tot ${MAX_PLAYERS} kaartjes per keer.`);
@@ -916,7 +948,7 @@ export const admin = {
   },
   /** Zet klaar welke soorten locaties nog ontbreken */
   addPlaces(w: WorldState, ctx: Ctx) {
-    for (const action of PLACE_ACTIONS)
+    for (const action of STANDARD)
       if (!w.cards.some((c) => c.kind === "place" && c.action === action)) admin.addPlace(w, PLACES[action].name, action, ctx);
   },
   addPlace(w: WorldState, name: string, action: string, ctx: Ctx) {
@@ -938,20 +970,38 @@ export const admin = {
   setProp(w: WorldState, code: string, name: string, story: string) {
     const card = cardOf(w, code);
     if (card.kind !== "prop") throw new GameError("Dit is geen voorwerp.");
-    Object.assign(card, { name: checkPlace(name, "bar").name, story: cleanStory(story) });
+    const next = checkPlace(name, "bar").name;
+    keepSpot(w, card, next);
+    Object.assign(card, { name: next, story: cleanStory(story) });
   },
-  setPlace(w: WorldState, code: string, name: string, action: string, enabled: boolean, story: string) {
+  /** Een nieuwe of aangepaste locatie. Zonder code is hij nieuw. */
+  savePlace(w: WorldState, raw: Record<string, unknown>, ctx: Ctx) {
+    const said = (k: string) => (typeof raw[k] === "string" ? raw[k] : "");
+    const checked = checkPlace(said("name"), said("action"));
+    const enabled = raw.enabled === true;
+    const code = said("code");
+    if (w.cards.some((c) => c.kind === "place" && c.code !== code && c.name!.toLowerCase() === checked.name.toLowerCase())) throw new GameError("Er is al een locatie met deze naam.");
+    const offers = cleanOffers(raw.offers);
+    const story = said("story").trim().slice(0, 500);
+    const rest = { enabled, offers, story: story === PLACES[checked.action].text ? undefined : story };
+    if (!code) {
+      admin.addPlace(w, checked.name, checked.action, ctx);
+      Object.assign(w.cards.at(-1)!, rest);
+      return;
+    }
     const card = cardOf(w, code);
     if (card.kind !== "place") throw new GameError("Dit is geen locatie.");
     if (!enabled && cardBusy(w, code)) throw new GameError("Iemand heeft deze locatie nu nodig voor een opdracht. Probeer het later.");
-    Object.assign(card, checkPlace(name, action), { enabled, story: cleanStory(story) });
+    keepSpot(w, card, checked.name);
+    Object.assign(card, checked, rest);
+    newSpot(w, card);
   },
   deleteCard(w: WorldState, code: string) {
     const card = cardOf(w, code);
     const inUse = (card.kind === "pass" && w.game?.owners[code]) || cardBusy(w, code);
     if (inUse) throw new GameError("Dit kaartje is in gebruik in het huidige spel.");
     w.cards.splice(w.cards.indexOf(card), 1);
-    for (const s of w.spots ?? []) if (s.card === code) s.card = null;
+    forgetSpot(w, code);
   },
   setWritten(w: WorldState, code: string, written: boolean) {
     cardOf(w, code).written = written;

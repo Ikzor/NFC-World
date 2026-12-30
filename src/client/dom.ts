@@ -60,6 +60,18 @@ export class ApiError extends Error {
   }
 }
 
+/** Annuleren vraagt alleen om een tweede tik als er iets te verliezen is */
+export function cancelButton(dirty: () => boolean, cancel: () => void) {
+  let armed = false;
+  const b = h("button", { type: "button", class: "quiet", click: () => {
+    if (!dirty() || armed) return cancel();
+    armed = true;
+    b.textContent = "Wijzigingen weggooien?";
+    setTimeout(() => { armed = false; b.textContent = "Annuleer"; }, 4000);
+  } }, "Annuleer");
+  return b;
+}
+
 /** Knop die eerst om een tweede tik vraagt */
 export function confirmButton(label: string, sure: string, action: () => void, cls = "quiet") {
   let armed = false;
