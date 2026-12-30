@@ -13,7 +13,9 @@ export const FIXED: Record<FixedId, { name: string; text: string }> = {
 export const FIXED_IDS = Object.keys(FIXED) as FixedId[];
 
 /** Een team is een eigen gegeven van een speler, geen voorwerp */
-export interface Team { id: string; name: string }
+export interface Team { id: string; name: string; /** Alleen voor wie erbij hoort */ text?: string }
+/** Een naam aan het eind van een zin; een afkorting als S.P.I.O.N. heeft zijn punt al */
+export const endDot = (s: string) => (s.endsWith(".") ? s : `${s}.`);
 /** Het hele verhaal. Verwijst naar lijnen; een lijn kan in meer stories zitten. */
 export interface Story { id: string; name: string; lines: string[] }
 
