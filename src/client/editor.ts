@@ -3,7 +3,7 @@ import { effectKeys, problemsOf, type Effect, type EffectKind, type Item, type L
 import { inOrder, keyLabel, roleOf, tellBegin, tellEffects, tellGoal, tellLine } from "../game/tell";
 import type { WorldState } from "../game/engine";
 import type { AdminView } from "../game/views";
-import { confirmButton, h, some } from "./dom";
+import { cancelButton, confirmButton, h, some } from "./dom";
 import { showNewest } from "./play";
 import { currentPlayer, phone, playerPicker, updatePhone } from "./stage";
 import { act, state } from "./state";
@@ -129,14 +129,14 @@ const spotOptions = (): Option[] => state.view!.spots.map((s) => [s.id, s.name])
 const roleOptions = (line: Line): Option[] => line.roles.map((r) => [r.id, r.name || "Zonder naam"]);
 
 /** Kies spullen, of maak ze ter plekke */
-function itemPick(value: string, set: (v: string) => void, none: string | null) {
+export function itemPick(value: string, set: (v: string) => void, none: string | null, after = () => touch(true)) {
   const box = h("span", { class: "item-pick" });
   const el = h("select", { "aria-label": "Spullen", change: () => {
-    if (el.value !== "+") { set(el.value); return touch(true); }
+    if (el.value !== "+") { set(el.value); return after(); }
     const name = h("input", { placeholder: "Naam, dan Enter", maxlength: "60", keydown: async (e) => {
       if ((e as KeyboardEvent).key !== "Enter" || !name.value.trim()) return;
       const item: Item = { id: id("i"), name: name.value, text: "", hidden: false };
-      if (await act("saveItem", item, true)) { set(item.id); touch(true); }
+      if (await act("saveItem", item, true)) { set(item.id); after(); }
       else state.render();
     } });
     box.replaceChildren(name);
@@ -328,7 +328,7 @@ function drawPage() {
       confirmButton("Verwijder de lijn", "Zeker weten?", () => { draft = null; void act("deleteLine", { id: line.id }); }, "quiet"))));
   else page.replaceChildren(...some<Node>(
     h("div", { class: "edit-bar" }, button("Bewaar", () => void save(), ""),
-      dirtyCancel(), status),
+      cancelButton(() => dirty, cancel), status),
     h("div", { class: "line-head" },
       field(line.name, (x) => { line.name = x; }, { placeholder: "Naam van de lijn", maxlength: "60", class: "title-field", "aria-label": "Naam van de lijn" })),
     h("div", { class: "effect" }, h("span", {}, "Deze lijn"), pick(line.start, START, (x) => { line.start = x as LineStart; }, "Hoe begint de lijn"),
@@ -343,18 +343,6 @@ function drawPage() {
     h("div", { class: "buttons" },
       button("Nieuwe opdracht", () => { const t = newTask(); line.tasks.push(t); openTask = t.id; touch(true); }, "quiet"))));
   refreshText();
-}
-
-/** Annuleren vraagt alleen om een tweede tik als er iets te verliezen is */
-function dirtyCancel() {
-  let armed = false;
-  const b = button("Annuleer", () => {
-    if (!dirty || armed) return cancel();
-    armed = true;
-    b.textContent = "Wijzigingen weggooien?";
-    setTimeout(() => { armed = false; b.textContent = "Annuleer"; }, 4000);
-  }, "quiet");
-  return b;
 }
 
 function open(line: Line, isNew = false) {
@@ -400,7 +388,7 @@ const bareLine = ({ problems: _, players: __, played: ___, ...line }: AdminView[
 
 function saveFile(v: AdminView) {
   const lines = v.lines.map(bareLine);
-  const spots = v.spots.filter((s) => !s.action).map((s) => ({ id: s.id, name: s.name }));
+  const spots = v.spots.filter((s) => !s.action).map((s) => ({ id: s.id, name: s.name, was: s.was }));
   const url = URL.createObjectURL(new Blob([JSON.stringify({ items: v.items, spots, lines }, null, 1)], { type: "application/json" }));
   h("a", { href: url, download: "lijnen.json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);

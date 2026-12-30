@@ -224,13 +224,13 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
   body.unshift(...c.notices.map((n) => h("p", { class: "hint" }, n)));
   const button = (label: string, click: () => void, cls = "") => h("button", { type: "button", class: cls, click }, label);
 
-  if (c.button) body.push(c.againAt
-    ? h("p", { class: "small" }, `Dit kan om ${clock(c.againAt)} weer.`)
-    : button(c.cost > 0 ? `${c.button} (${chips(c.cost)})` : c.button, () => atPlace({ what: "use" })));
+  for (const o of c.offers) body.push(o.againAt || o.gone
+    ? h("p", { class: "small" }, `${o.label}: ${o.againAt ? `kan om ${clock(o.againAt)} weer` : "heb je al gedaan"}.`)
+    : button(o.cost > 0 ? `${o.label} (${chips(o.cost)})` : o.label, () => atPlace({ what: "use", offer: o.id })));
   if (c.elsewhere.length > 0) {
     const where = h("select", {}, ...c.elsewhere.map((p) => h("option", { value: p.code }, p.name)));
-    body.push(h("label", {}, "Of vraag wie ergens anders was", where),
-      button("Vraag het de barman (1 fiche)", () => atPlace({ what: "peek", place: where.value }), "quiet"));
+    body.push(h("label", {}, "Vraag wie ergens anders was", where),
+      button("Vraag het (1 fiche)", () => atPlace({ what: "peek", place: where.value }), "quiet"));
   }
   if (c.action === "roulette") body.push(c.chipAt
     ? h("p", { class: "small" }, `Je mag om ${clock(c.chipAt)} weer.`)

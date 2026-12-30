@@ -27,7 +27,8 @@ const num = (b: Body, k: string): number => {
 function placeMove(b: Body): PlaceMove {
   const what = str(b, "what");
   switch (what) {
-    case "use": case "wipe": case "collect": return { what };
+    case "use": return { what, offer: str(b, "offer") };
+    case "wipe": case "collect": return { what };
     case "peek": return { what, place: str(b, "place") };
     case "bet": {
       const color = str(b, "color");
@@ -51,7 +52,11 @@ export function adminAction(action: string, b: Body, w: WorldState, ctx: Ctx): A
     }
     case "addPlaces": admin.addPlaces(w, ctx); break;
     case "addPlace": admin.addPlace(w, str(b, "name"), str(b, "action"), ctx); break;
-    case "setPlace": admin.setPlace(w, str(b, "code"), str(b, "name"), str(b, "action"), b.enabled === true, str(b, "story")); break;
+    case "savePlace": {
+      if (!b.place || typeof b.place !== "object") throw new HttpError(400, "Ongeldige invoer.");
+      admin.savePlace(w, b.place as Record<string, unknown>, ctx);
+      break;
+    }
     case "deleteCard": admin.deleteCard(w, str(b, "code")); break;
     case "setWritten": admin.setWritten(w, str(b, "code"), b.written === true); break;
     case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content"), str(b, "story"), str(b, "item")); break;

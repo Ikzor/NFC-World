@@ -39,62 +39,84 @@ export const CODENAME_LAST = [
   "otter", "kraai", "tijger", "egel", "snoek", "lynx", "reiger", "mol",
 ];
 
-/** Wat je op een locatie kunt doen. Naam en plek kiest de beheerder zelf. */
-export type PlaceAction = "bar" | "roulette" | "mailbox" | "lab" | "meeting" | "stock" | "coats" | "balcony" | "lockers" | "guestbook";
+/** Soort locatie. Naam, tekst en knoppen kiest de beheerder zelf. */
+export type PlaceAction = "bar" | "roulette" | "mailbox" | "lab" | "meeting" | "stock" | "coats" | "balcony" | "lockers" | "guestbook" | "plain";
+
+/** Wat je op een locatie kunt krijgen */
+export type OfferGet = "hint" | "item" | "chip" | "picklock" | "disguise" | "note" | "line";
+/** Eén knop op een locatie. arg: de spullen, de tekst of de lijn. label: leeg is de gewone knoptekst. wait: minuten tussen twee keer; 0 is altijd, null is één keer. */
+export interface Offer { id: string; get: OfferGet; arg: string; label: string; cost: number; wait: number | null }
+export const OFFERS: Record<OfferGet, { label: string; button: string }> = {
+  hint: { label: "een feit over een ander", button: "Zoek een aanwijzing" },
+  item: { label: "spullen", button: "Pak het" },
+  chip: { label: "een fiche", button: "Pak een fiche" },
+  picklock: { label: "een loper", button: "Maak een loper" },
+  disguise: { label: "een vermomming", button: "Pak een vermomming" },
+  note: { label: "een tekst om te lezen", button: "Lees het" },
+  line: { label: "een opdracht", button: "Neem de opdracht aan" },
+};
+const offer = (get: OfferGet, label: string, cost: number, wait: number): Offer => ({ id: get, get, arg: "", label, cost, wait });
+
+/** Wat een locatie naast de knoppen nog doet; de rest is een gewone plek */
+export const SPECIALS: Partial<Record<PlaceAction, string>> = {
+  bar: "Vragen wie er ergens anders was, voor 1 fiche", roulette: "Gokken om fiches", meeting: "Samen scannen voor een fiche",
+  balcony: "Horen waar het druk is", lockers: "Inbreken in kluisjes", guestbook: "Schrijven in het gastenboek",
+};
 
 export const PLACES: Record<PlaceAction, {
   name: string;
-  /** Korte omschrijving voor de keuzelijst in beheer */
-  label: string;
   text: string;
-  /** Knoptekst van de gewone actie; null als kijken genoeg is of de locatie eigen knoppen heeft */
-  button: string | null;
-  cost: number;
-  /** Zoveel minuten wachten tussen twee keer; 0 is onbeperkt */
-  wait: number;
+  /** Knoppen waarmee de locatie begint; de beheerder kan ze veranderen */
+  offers: Offer[];
 }> = {
   bar: {
-    name: "De bar", label: "Geheim kopen", button: "Koop een geheim", cost: 1, wait: 0,
+    name: "De bar", offers: [offer("hint", "Koop een geheim", 1, 0)],
     text: "De barman hoort alles en onthoudt alleen wat geld oplevert.",
   },
   roulette: {
-    name: "De roulettetafel", label: "Fiches winnen", button: null, cost: 1, wait: 0,
+    name: "De roulettetafel", offers: [],
     text: "Eén keer per kwartier pak je een gratis fiche, of zet je er een in. Win je, dan krijg je er 2 terug.",
   },
   mailbox: {
-    name: "De WC", label: "Gewoon een plek", button: null, cost: 0, wait: 0,
+    name: "De WC", offers: [],
     text: "De enige deur in huis die op slot mag. Gebruik je tijd goed.",
   },
   lab: {
-    name: "De keuken", label: "Loper maken", button: "Maak een loper", cost: 2, wait: 30,
+    name: "De keuken", offers: [offer("picklock", "Maak een loper", 2, 30)],
     text: "Tussen de pannen staat een laboratorium. Met een loper open je een kluisje zonder iets over de eigenaar te weten.",
   },
   meeting: {
-    name: "De tuin", label: "Samen een fiche verdienen", button: null, cost: 0, wait: 0,
+    name: "De tuin", offers: [],
     text: "Ontmoetingsplek. Scan hier binnen 2 minuten met een ander, dan krijgen jullie allebei een fiche. Eén keer per avond met dezelfde persoon.",
   },
   stock: {
-    name: "De schuur", label: "Vermomming halen", button: "Pak een vermomming", cost: 0, wait: 30,
+    name: "De schuur", offers: [offer("disguise", "Pak een vermomming", 0, 30)],
     text: "Tussen de tuinstoelen ligt elk halfuur een vermomming klaar. Bij je volgende bezoek ergens anders laat je dan vanzelf een valse codenaam achter.",
   },
   coats: {
-    name: "De kapstok", label: "Feit over een ander", button: "Zoek een aanwijzing", cost: 0, wait: 30,
+    name: "De kapstok", offers: [offer("hint", "Zoek een aanwijzing", 0, 30)],
     text: "Agenten laten altijd iets slingeren. De echte jaszakken blijven dicht, dit gaat via je telefoon.",
   },
   balcony: {
-    name: "Het balkon", label: "Afluisteren waar het druk is", button: null, cost: 0, wait: 0,
+    name: "Het balkon", offers: [],
     text: "Van hieruit hoor je waar het druk is. Dit telt de bezoekers van het laatste halfuur.",
   },
   lockers: {
-    name: "De kluisjes", label: "Inbreken in een kluisje", button: null, cost: 0, wait: 0,
+    name: "De kluisjes", offers: [],
     text: "Elke gast heeft hier een kluisje met de eigen codenaam erin. Dat van een ander gaat open als je iets over diegene weet.",
   },
   guestbook: {
-    name: "Het gastenboek", label: "Een berichtje achterlaten", button: null, cost: 0, wait: 0,
+    name: "Het gastenboek", offers: [],
     text: "Een echt gastenboek. Schrijf iets als je dat leuk vindt.",
   },
+  plain: { name: "Nieuwe locatie", offers: [], text: "" },
 };
 export const PLACE_ACTIONS = Object.keys(PLACES) as PlaceAction[];
+/** De locaties die klaarliggen om toe te voegen */
+export const STANDARD = PLACE_ACTIONS.filter((a) => a !== "plain");
+/** In het gastenboek schrijf je alleen */
+export const offersOf = (c: { action?: PlaceAction; offers?: Offer[] }): Offer[] => (c.action === "guestbook" ? [] : c.offers ?? PLACES[c.action!].offers);
+export const placeText = (c: { action?: PlaceAction; story?: string }) => c.story ?? PLACES[c.action!].text;
 
 /**
  * Alle teksten van het verhaal. Dit zijn alleen de beginwaarden: de beheerder past ze aan in /beheer,

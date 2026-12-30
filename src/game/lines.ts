@@ -11,7 +11,7 @@ import type { AskView, QuestStatus, QuestView } from "./views";
 // ---------- wat de beheerder schrijft ----------
 
 /** Een plek met een vaste code. Welk kaartje erbij hoort, kan altijd veranderen. */
-export interface Spot { id: string; name: string; card: string | null; /** Zonder gekozen kaartje: de eerste locatie van deze soort */ action?: PlaceAction }
+export interface Spot { id: string; name: string; card: string | null; /** Zonder gekozen kaartje: de eerste locatie van deze soort */ action?: PlaceAction; /** Eerdere namen, want die kunnen nog in teksten staan */ was?: string[] }
 export interface Item { id: string; name: string; text: string; /** De drager weet niet dat hij het heeft */ hidden: boolean }
 
 /** random: het spel kiest iemand. scan: wie er gescand wordt. finder: wie een kaartje vindt en nog geen rol heeft. */
@@ -136,6 +136,8 @@ export function spotCard(w: Pick<WorldState, "cards">, spot: Spot | undefined): 
   return same.find((c) => c.enabled) ?? same[0] ?? null;
 }
 const spotName = (w: WorldState, spot: Spot) => spotCard(w, spot)?.name ?? spot.name;
+/** Elke naam waaronder een tekst een plek kan noemen; de huidige eerst */
+const spotWords = (w: WorldState) => (w.spots ?? []).flatMap((s) => [spotName(w, s), s.name, ...(s.was ?? [])].map((name) => ({ id: s.id, name })));
 const spotsAt = (w: WorldState, code: string) => (w.spots ?? []).filter((s) => spotCard(w, s)?.code === code).map((s) => s.id);
 
 /** Een nieuwe locatie of een nieuw voorwerp is meteen te gebruiken in een lijn */
@@ -146,6 +148,22 @@ export function newSpot(w: WorldState, card: Card) {
   let id = base;
   for (let n = 2; spots.some((s) => s.id === id); n++) id = `${base}-${n}`;
   spots.push({ id, name: card.name!, card: card.code });
+}
+
+/** Voor een naam of soort verandert: lijnen blijven dit kaartje bedoelen, en teksten met de oude naam blijven kloppen */
+export function keepSpot(w: WorldState, card: Card, name: string) {
+  for (const s of w.spots ?? []) if (spotCard(w, s)?.code === card.code) {
+    s.card = card.code;
+    if (card.name !== name) s.was = [...new Set([card.name!, ...(s.was ?? [])])].slice(0, 10);
+  }
+}
+/** Het kaartje is weg. Een eigen plek die nergens in staat, gaat mee. */
+export function forgetSpot(w: WorldState, code: string) {
+  const all = JSON.stringify([w.lines ?? [], w.game?.scripts ?? {}]);
+  const words = plain(all);
+  w.spots = (w.spots ?? []).filter((s) => s.card !== code || !!s.action || all.includes(`"${s.id}"`) || all.includes(`"spot:${s.id}"`)
+    || [s.id, s.name, ...(s.was ?? [])].some((n) => words.includes(bare(n))));
+  for (const s of w.spots) if (s.card === code) s.card = null;
 }
 
 type Words = { roles: Role[]; spots: { id: string; name: string }[]; items: Item[] };
@@ -191,7 +209,7 @@ function fill(w: WorldState, game: Game, run: Run, text: string, task: Task, ctx
   const nameOf = (role: string) => who(role)?.name ?? nobody;
   const spots = (w.spots ?? []).map((s) => ({ id: s.id, name: spotName(w, s) }));
   return text.replace(WORD, (all, start: string | undefined, raw: string) => {
-    const word = readWord(raw, { roles: line.roles, spots: [...spots, ...(w.spots ?? [])], items: w.items ?? [] });
+    const word = readWord(raw, { roles: line.roles, spots: spotWords(w), items: w.items ?? [] });
     const say = () => {
       switch (word?.is) {
         case "subject": return subjectOf(task) ? nameOf(subjectOf(task)) : `{${raw}}`;
@@ -283,7 +301,7 @@ export function problemsOf(w: WorldState, line: Line): Problem[] {
       if ((e.do === "give" || e.do === "take") && !item(e.arg)) say("Kies bij het vervolg de spullen.");
       if (e.do === "note" && !e.arg) say("Schrijf het briefje bij het vervolg.");
     }
-    const words = { roles: line.roles, spots: (w.spots ?? []).flatMap((s) => [{ id: s.id, name: spotName(w, s) }, s]), items: w.items ?? [] };
+    const words = { roles: line.roles, spots: spotWords(w), items: w.items ?? [] };
     for (const text of [t.text, t.question, ...Object.values(t.then).flat().filter((e) => e.do === "note").map((e) => e.arg)])
       for (const word of wordsIn(text)) {
         const known = readWord(word, words);
@@ -549,6 +567,17 @@ function choose(w: WorldState, game: Game, player: Player, start: LineStart, ctx
   return fits.sort((a, b) => cost(a) - cost(b))[0] ?? null;
 }
 
+/** Een lijn die een speler zelf aanneemt op een locatie */
+export function takeLine(w: WorldState, game: Game, player: Player, id: string, ctx: Ctx) {
+  needOpen(game);
+  if (openCount(game, player.id) >= MAX_OPEN) throw new GameError("Je hebt al genoeg te doen. Maak eerst iets af.");
+  const line = linesOf(w).find((l) => l.id === id && l.on);
+  const inIt = game.runs.some((r) => r.line === id && isRunning(r) && Object.values(r.people).includes(player.id));
+  if (!line || inIt || (!line.repeat && game.played[id]) || cannotStart(w, game, line, player, ctx)) throw new GameError("Er is nu niets voor je. Kom later terug.");
+  startRun(w, game, line, player, ctx, player.id);
+  releasePings(w, ctx);
+}
+
 /** Iedereen met minder dan vier opdrachten krijgt een nieuwe lijn, of een rol in die van een ander */
 function sendRound(w: WorldState, game: Game, ctx: Ctx): number {
   const served = new Set<string>();
@@ -751,7 +780,7 @@ export function linesView(w: WorldState, ctx: Ctx) {
   return {
     every: w.every ?? 30,
     items: w.items ?? [],
-    spots: (w.spots ?? []).map((s) => ({ ...s, now: spotCard(w, s)?.code ?? null })),
+    spots: (w.spots ?? []).map((s) => ({ ...s, name: spotName(w, s), was: [s.name, ...(s.was ?? [])], now: spotCard(w, s)?.code ?? null })),
     lines: linesOf(w).map((l) => ({ ...l, problems: problemsOf(w, l), players: minPlayers(l), played: game?.played[l.id] ?? 0 })),
     runs: [...runs.filter(isRunning), ...runs.filter((r) => !isRunning(r))].slice(0, 40).map((r) => {
       const line = scriptOf(game!, r);
@@ -819,7 +848,7 @@ export const linesAdmin = {
     const before = structuredClone({ lines: w.lines, items: w.items, spots: w.spots });
     try {
       for (const item of list(file.items, 200).filter(code)) linesAdmin.saveItem(w, item);
-      w.spots = missing(w.spots, list(file.spots, 100).filter(code).map((s): Spot => ({ id: text(s.id, 40), name: text(s.name, 60), card: null })));
+      w.spots = missing(w.spots, list(file.spots, 100).filter(code).map((s): Spot => ({ id: text(s.id, 40), name: text(s.name, 60), card: null, ...(Array.isArray(s.was) ? { was: s.was.slice(0, 10).map((n) => text(n, 60)) } : {}) })));
       for (const line of lines) linesAdmin.saveLine(w, line);
     } catch (e) {
       Object.assign(w, before);
@@ -839,6 +868,8 @@ export const linesAdmin = {
   deleteItem(w: WorldState, id: string) {
     const user = linesOf(w).find((l) => JSON.stringify(l).includes(`"${id}"`));
     if (user) throw new GameError(`Dit wordt gebruikt in “${user.name}”.`);
+    const place = w.cards.find((c) => c.offers?.some((o) => o.get === "item" && o.arg === id));
+    if (place) throw new GameError(`Dit krijg je bij “${place.name}”.`);
     w.items = (w.items ?? []).filter((i) => i.id !== id);
   },
   setSpot(w: WorldState, id: string, card: string | null) {

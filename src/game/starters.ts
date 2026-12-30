@@ -1,13 +1,13 @@
 // Waarmee een nieuw spel begint. Echte lijnen horen hier niet: deze code is openbaar en gasten kunnen meelezen.
 // Die laad je in /beheer uit een bestand, en staan daarna alleen in de database.
-import { PLACE_ACTIONS, PLACES, type PlaceAction } from "./content";
+import { PLACES, STANDARD, type PlaceAction } from "./content";
 import type { Line, Spot } from "./lines";
 
 const PLACE_IDS: Partial<Record<PlaceAction, string>> = {
   bar: "BAR", roulette: "ROULETTE", mailbox: "WC", lab: "KEUKEN", meeting: "TUIN", stock: "SCHUUR", coats: "KAPSTOK", balcony: "BALKON", lockers: "KLUISJES",
 };
 export const SPOTS: Spot[] = [
-  ...PLACE_ACTIONS.flatMap((action): Spot[] => (PLACE_IDS[action] ? [{ id: PLACE_IDS[action], name: PLACES[action].name, card: null, action }] : [])),
+  ...STANDARD.flatMap((action): Spot[] => (PLACE_IDS[action] ? [{ id: PLACE_IDS[action], name: PLACES[action].name, card: null, action }] : [])),
 ];
 
 export const LINES: Line[] = [{

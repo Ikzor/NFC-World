@@ -32,7 +32,7 @@ Goed om te weten:
 
 - Schrijven werkt alleen in Chrome op Android en via https ([Web NFC](https://developer.chrome.com/docs/capabilities/nfc)). Anders kun je per kaartje de link kopiëren en met NFC Tools schrijven.
 - Het webadres staat op het kaartje. Verandert het adres, dan moet je alle kaartjes opnieuw schrijven. Kies dus eerst je definitieve adres.
-- **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij een grote groep kun je onder **Eigen locatie toevoegen** een tweede plek met kluisjes maken. Iedereen houdt één kluisje, dat op beide plekken opengaat.
+- **De kluisjes** horen bij de set en zijn een gewone locatie: naam, tekst en aan of uit kies je zelf. Bij een grote groep kun je bij **Locaties** een tweede plek met kluisjes maken. Iedereen houdt één kluisje, dat op beide plekken opengaat.
 - **De uitlogkaart** hang je bij de deur. Wie naar huis gaat, scant hem en bevestigt. De ID-kaart komt vrij voor een ander, en het spel houdt geen rekening meer met die gast.
 - Een kluiskaartje uit een oudere versie blijft werken en wordt vanzelf **De kluisjes**.
 - Tik in het spel één keer op **Zet scannen aan** (Chrome op Android). Dan leest de open spelpagina de kaartjes zelf en komt er geen nieuwe tab bij. Zonder die knop, en altijd op een iPhone, opent elke scan een nieuwe tab.
@@ -45,12 +45,21 @@ Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: het spel deelt alleen 
 
 ## Locaties, sporen en fiches
 
-Tik in `/beheer` onder **Locaties** op **Maak de 9 locaties** en schrijf de nieuwe kaartjes. Per locatie kies je naam, soort en of die meedoet. Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, dan speel je zonder fiches en sporen.
+In `/beheer` staat het tabblad **Locaties**. Links staan ze allemaal, met daaronder de standaardlocaties die je nog kunt toevoegen. Met **Nieuwe locatie** maak je er zelf een. Een locatie is eerst alleen te lezen; met **Bewerk** pas je hem aan, en er verandert pas iets na **Bewaar**.
+
+- **Knoppen:** met **Voeg iets toe** kies je wat een speler er krijgt: een feit over een ander, spullen, een fiche, een loper, een vermomming, een tekst of een opdracht (een lijn). Per knop kies je de prijs en hoe vaak het mag.
+- **Iets bijzonders:** gokken, afluisteren, samen scannen, kluisjes, het gastenboek, of horen wie er ergens anders was.
+- **Verwijder** haalt een locatie weg. Heeft een lijn hem nodig, dan staat dat erbij.
+- Een andere naam breekt geen lijn: teksten met de oude naam blijven werken.
+
+Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, zonder knoppen, dan speel je zonder fiches en sporen.
 
 Voor elke locatie geldt:
 
 - Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers, en minder als jullie met 2 of 3 zijn), en je komt er zelf bij.
 - Je spoor wissen kost 1 fiche. Iedereen begint met 2 fiches.
+
+Zo beginnen de standaardlocaties:
 
 | Locatie | Wat je er kunt doen |
 | --- | --- |
@@ -105,7 +114,7 @@ Wil je napraten, tik dan onder **Spel** op **Open de dossiers om na te praten**.
 Teksten staan los van de code. In `/beheer` onder **Spel**, bij **Vaste teksten**, vul je in wie de opdrachten ondertekent, de titel, het welkom en de meldingen. Dat kan op elk moment, ook midden op de avond.
 
 - Een nieuwe afzender geldt vanaf de volgende opdracht of het volgende bericht. Wat al ondertekend is, blijft zo.
-- Bij **Kaartjes** geef je elke geheime kaart en elke locatie een eigen tekst. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, of spullen uit een lijn.
+- Bij **Kaartjes** geef je elke geheime kaart een eigen tekst, en bij **Locaties** elke locatie. Een gevonden tekst komt in het dossier van de vinder. Een geheime kaart kan ook alleen tekst bevatten, of spullen uit een lijn.
 - De teksten blijven staan als je een nieuw spel begint. Maak je een veld leeg, dan komt de oude tekst terug.
 - Zet het verhaal niet in deze repository, want gasten kunnen meelezen zolang die openbaar is.
 

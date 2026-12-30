@@ -3,11 +3,12 @@ import type { AdminView } from "../game/views";
 import { cardsTab, passesShort } from "./cards";
 import { $, confirmButton, h, post, some, VERSION } from "./dom";
 import { editorBusy, linesTab } from "./editor";
+import { placesBusy, placesTab } from "./places";
 import { stageTab } from "./stage";
 import { act, setToken, state, token } from "./state";
 
-type Tab = "stage" | "lines" | "cards" | "game";
-const TABS: Record<Tab, string> = { stage: "Regie", lines: "Lijnen", cards: "Kaartjes", game: "Spel" };
+type Tab = "stage" | "lines" | "places" | "cards" | "game";
+const TABS: Record<Tab, string> = { stage: "Regie", lines: "Lijnen", places: "Locaties", cards: "Kaartjes", game: "Spel" };
 /** Op een telefoon is Kaartjes het handigst: daar schrijf je ze mee */
 let tab: Tab = matchMedia("(min-width: 900px)").matches ? "stage" : "cards";
 
@@ -146,7 +147,7 @@ function render() {
   const { view, error } = state;
   const opened = new Set(drawn === tab ? [...app.querySelectorAll("details[open] > summary")].map((s) => s.textContent) : []);
   drawn = tab;
-  app.className = view && (tab === "stage" || tab === "lines") ? "wide" : "";
+  app.className = view && ["stage", "lines", "places"].includes(tab) ? "wide" : "";
   const parts: (HTMLElement | false | null)[] = [];
   if (!view) parts.push(login());
   else {
@@ -154,6 +155,7 @@ function render() {
       h("button", { type: "button", "aria-pressed": tab === id ? "true" : "false", click: () => { tab = id; state.error = ""; render(); } }, TABS[id]))));
     if (tab === "stage") parts.push(stageTab(view));
     else if (tab === "lines") parts.push(linesTab(view));
+    else if (tab === "places") parts.push(placesTab(view));
     else parts.push(...(tab === "cards" ? cardsTab(view) : gameTab(view)));
   }
   if (error) parts.splice(view ? 1 : 0, 0, h("p", { class: "message bad", role: "status" }, error));
@@ -172,5 +174,5 @@ else render();
 setInterval(() => {
   const typing = document.querySelector("dialog[open]") || document.activeElement?.matches("input, select, textarea")
     || (tab !== "stage" && document.querySelector("#app details[open]"));
-  if (state.view && tab !== "cards" && !(tab === "lines" && editorBusy()) && !document.hidden && !typing) void act("state");
+  if (state.view && tab !== "cards" && !(tab === "lines" && editorBusy()) && !(tab === "places" && placesBusy()) && !document.hidden && !typing) void act("state");
 }, 10_000);
