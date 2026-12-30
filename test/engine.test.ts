@@ -4,6 +4,8 @@ import {
   setPresent, upgrade, writeInBook, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 import { problemsOf } from "../src/game/lines";
+import { can } from "../src/game/content";
+import { EXAMPLES } from "../src/game/starters";
 import { story } from "./fixture";
 
 const MIN = 60_000;
@@ -26,7 +28,7 @@ function createSet(w: WorldState, n: number, ctx: Ctx) {
   admin.createSet(w, ctx);
   const passes = w.cards.filter((c) => c.kind === "pass");
   if (passes.length < n) admin.addCards(w, "pass", n - passes.length, ctx);
-  else for (const c of passes.slice(n)) admin.deleteCard(w, c.code);
+  else for (const c of passes.slice(n)) admin.deleteCard(w, c.code, ctx);
 }
 
 function setup(n = 5, seed = 1, places = false) {
@@ -48,7 +50,8 @@ function addPlayer(w: WorldState, gameCard: string, name: string, ctx: Ctx) {
 }
 const passOf = (w: WorldState, p: Player) =>
   w.cards.find((c) => c.kind === "pass" && w.game!.owners[c.code] === p.id)!.code;
-const lockersCode = (w: WorldState) => w.cards.find((c) => c.action === "lockers")!.code;
+const lockersCode = (w: WorldState) => w.cards.find((c) => can(c, "lockers"))!.code;
+const example = (kind: string) => EXAMPLES.find((x) => x.was === kind)!;
 
 function duel() {
   const s = setup();
@@ -58,7 +61,7 @@ function duel() {
 
 const start = (n = 5) => {
   const s = setup(n, 1, true);
-  const at = (action: string) => s.w.cards.find((c) => c.action === action)!.code;
+  const at = (action: string) => s.w.spots!.find((x) => x.id === example(action).id)!.card!;
   const go = (p: Player, action: string) => {
     const v = scan(s.w, p, at(action), s.ctx);
     if (v.kind !== "place") throw new Error();
@@ -79,7 +82,7 @@ test("de set vraagt geen aantal spelers; aanvullen laat alles staan en passen ko
   admin.addCards(w, "pass", 40, ctx);
   expect(w.cards.filter((c) => c.kind === "pass").at(-1)!.number).toBe(44);
   // Een set van voor de uitlogkaart krijgt alleen die erbij
-  admin.deleteCard(w, w.cards.find((c) => c.kind === "door")!.code);
+  admin.deleteCard(w, w.cards.find((c) => c.kind === "door")!.code, ctx);
   admin.createSet(w, ctx);
   expect(w.cards).toHaveLength(49);
   expect(() => admin.addCards(w, "pass", 0, ctx)).toThrow();
@@ -142,12 +145,12 @@ describe("kluisjes", () => {
 
 test("elk kaartje van de kluisjes toont iedereen behalve jezelf, zonder codenamen", () => {
   const { w, ctx, players, contact } = duel();
-  admin.addPlace(w, "De zolder", "lockers", ctx);
+  admin.savePlace(w, { name: "De zolder", enabled: true, offers: example("lockers").offers }, ctx);
   const extra = w.cards.at(-1)!.code;
   for (const code of [lockersCode(w), extra]) {
     const view = scan(w, players[0]!, code, ctx);
     if (view.kind !== "place") throw new Error();
-    expect(view.lockers.map((a) => a.name)).toEqual(players.slice(1).map((p) => p.name));
+    expect(view.lockers!.map((a) => a.name)).toEqual(players.slice(1).map((p) => p.name));
     expect(JSON.stringify(view)).not.toContain(contact.codename);
     // Zonder andere locaties spelen fiches en sporen niet mee
     expect(view.trace).toBeNull();
@@ -159,7 +162,7 @@ test("elk kaartje van de kluisjes toont iedereen behalve jezelf, zonder codename
 
 test("kluiskaarten uit 0.11 worden locaties, met dezelfde code en bezoekers", () => {
   const { w, ctx, players } = setup(5, 1, true);
-  const card = w.cards.find((c) => c.action === "lockers")!;
+  const card = w.cards.find((c) => can(c, "lockers"))!;
   scan(w, players[1]!, card.code, ctx);
   const old = JSON.parse(JSON.stringify(w).replaceAll(card.code, "vault"));
   delete old.spots;
@@ -168,7 +171,7 @@ test("kluiskaarten uit 0.11 worden locaties, met dezelfde code en bezoekers", ()
   Object.assign(c, { code: card.code, kind: "vault", number: 1 });
   old.cards.push({ ...c, code: "tweede", number: 2 });
   const next = upgrade(old, ctx);
-  expect(next.cards.filter((x) => x.action === "lockers").map((x) => [x.code, x.name, x.enabled]))
+  expect(next.cards.filter((x) => can(x, "lockers")).map((x) => [x.code, x.name, x.enabled]))
     .toEqual([[card.code, "De kluisjes", true], ["tweede", "De kluisjes 2", true]]);
   const view = scan(next, next.game!.players[0]!, card.code, ctx);
   expect(view).toMatchObject({ kind: "place", visitors: [{ name: players[1]!.codename }] });
@@ -380,7 +383,7 @@ describe("locaties zelf inrichten", () => {
 
   test("alleen kluisjes met een knop houdt ook een bezoek bij", () => {
     const s = setup();
-    const card = s.w.cards.find((c) => c.action === "lockers")!;
+    const card = s.w.cards.find((c) => can(c, "lockers"))!;
     admin.savePlace(s.w, { code: card.code, name: "De kluisjes", action: "lockers", enabled: true, offers: [knop("chip")] }, s.ctx);
     scan(s.w, s.players[0]!, card.code, s.ctx);
     expect(actAtPlace(s.w, s.players[0]!, card.code, { what: "use", offer: "chip" }, s.ctx).message).toMatch(/fiche/);
@@ -404,21 +407,77 @@ describe("locaties zelf inrichten", () => {
   test("weghalen: een eigen plek verdwijnt helemaal, tenzij een lijn hem noemt", () => {
     const s = ball([]);
     expect(s.w.spots!.some((x) => x.id === "BALZAAL")).toBe(true);
-    admin.deleteCard(s.w, s.code);
+    admin.deleteCard(s.w, s.code, s.ctx);
     expect(s.w.spots!.some((x) => x.id === "BALZAAL")).toBe(false);
     admin.savePlace(s.w, { name: "De balzaal", action: "plain", enabled: true, offers: [] }, s.ctx);
     s.w.lines!.find((l) => l.id === "een")!.tasks[0]!.text = "Dans in {de balzaal}.";
-    admin.deleteCard(s.w, s.w.cards.at(-1)!.code);
+    admin.deleteCard(s.w, s.w.cards.at(-1)!.code, s.ctx);
     expect(s.w.spots!.find((x) => x.id === "BALZAAL")).toMatchObject({ card: null });
-    admin.deleteCard(s.w, s.at("coats"));
+    admin.deleteCard(s.w, s.at("coats"), s.ctx);
     admin.createSet(s.w, s.ctx);
-    expect(s.w.cards.some((c) => c.action === "coats")).toBe(false);
+    expect(s.w.cards.some((c) => c.name === "De kapstok")).toBe(false);
+    expect(s.w.spots!.some((x) => x.id === "KAPSTOK")).toBe(false);
   });
 
-  test("vreemde invoer: hooguit zes knoppen, en geen rare getallen", () => {
+  test("weg uit een lijn die hem nodig heeft: de opdracht vervalt, en een nieuwe met die naam past weer", () => {
+    const s = ball([]);
+    const line = s.w.lines!.find((l) => l.id === "een")!;
+    admin.giveTask(s.w, "een", "A2", s.p.id, s.ctx);
+    expect(meView(s.w, s.p, s.ctx).quests).toHaveLength(1);
+    admin.deleteCard(s.w, s.at("bar"), s.ctx);
+    expect(meView(s.w, s.p, s.ctx).quests).toHaveLength(0);
+    expect(problemsOf(s.w, line).map((p) => p.text)).toContain("“De bar” is weg. Kies een andere plek.");
+    admin.savePlace(s.w, { name: "De bar", enabled: true, offers: [] }, s.ctx);
+    expect(problemsOf(s.w, line).map((p) => p.text).join()).not.toMatch(/bar/i);
+  });
+
+  test("meer dan één ding op een plek, maar gokken niet dubbel", () => {
+    const s = ball([knop("gamble"), knop("peek", { cost: 3 }), knop("book"), knop("busy"), knop("chip")]);
+    const v = s.view();
+    expect(v).toMatchObject({ gamble: { againAt: null }, peek: { cost: 3 }, book: [], lockers: null });
+    expect(v.offers.map((o) => o.id)).toEqual(["chip"]);
+    expect(() => s.use("gamble")).toThrow(/kan hier niet/);
+    s.p.chips = 3;
+    actAtPlace(s.w, s.p, s.code, { what: "peek", place: s.at("bar") }, s.ctx);
+    expect(s.p.chips).toBe(0);
+    expect(() => ball([knop("gamble"), knop("gamble", { id: "nog" })])).toThrow(/maar één keer/);
+  });
+
+  test("telt in hoeveel opdrachten een plek zit", () => {
+    const s = ball([]);
+    const used = (id: string) => admin.view(s.w, s.ctx).spots.find((x) => x.id === id)!.used.map((u) => [u.line, u.count]);
+    // A1 noemt de bar in de tekst, A2 laat hem scannen
+    expect(used("BAR")).toEqual([["een", 2]]);
+    expect(used("KEUKEN")).toEqual([["een", 1]]);
+    expect(used("DOOS")).toEqual([["twee", 2]]);
+    expect(used("BALZAAL")).toEqual([]);
+  });
+
+  test("een wereld van voor 0.21 houdt zijn locaties, eigen tekst en lijnen", () => {
+    const ctx = seeded(1);
+    const w = emptyWorld();
+    admin.importLines(w, story);
+    const place = (code: string, action: string, more: object = {}) => ({ code, kind: "place", number: 1, written: true, place: "", content: "hint", name: code, action, enabled: true, ...more });
+    const eigen = [knop("chip")];
+    Object.assign(w, {
+      cards: [place("bar1", "bar"), place("keuken1", "lab", { offers: eigen, story: "Eigen tekst." }), place("boek", "guestbook"), place("zolder", "plain", { offers: [] })],
+      spots: [{ id: "BAR", name: "De bar", card: null, action: "bar" }, { id: "KEUKEN", name: "De keuken", card: null, action: "lab" }, { id: "BALKON", name: "Het balkon", card: null, action: "balcony" },
+        { id: "TUIN", name: "De tuin", card: null, action: "meeting" }, { id: "DOOS", name: "De doos", card: null }],
+    });
+    upgrade(w, ctx);
+    expect(w.cards.map((c) => [c.code, c.offers!.map((o) => o.get), !!c.story])).toEqual([["bar1", ["hint", "peek"], true], ["keuken1", ["chip"], true], ["boek", ["book"], true], ["zolder", [], false]]);
+    expect(w.cards[1]!.story).toBe("Eigen tekst.");
+    // Het balkon kwam nergens voor; de tuin wel
+    expect(w.spots!.map((x) => [x.id, x.card])).toEqual([["BAR", "bar1"], ["KEUKEN", "keuken1"], ["TUIN", null], ["DOOS", null], ["BOEK", "boek"], ["ZOLDER", "zolder"]]);
+    const after = JSON.stringify(w);
+    expect(JSON.stringify(upgrade(w, ctx))).toBe(after);
+    expect(after).not.toContain('"action"');
+  });
+
+  test("vreemde invoer: hooguit tien dingen, en geen rare getallen", () => {
     const s = ball([knop("onzin", { cost: -4, wait: 1.5 })]);
     expect(s.w.cards.at(-1)!.offers).toEqual([{ id: "onzin", get: "hint", arg: "", label: "", cost: 0, wait: 0 }]);
-    expect(() => ball(Array.from({ length: 7 }, (_, i) => knop("hint", { id: `h${i}` })))).toThrow(/hooguit 6/);
+    expect(() => ball(Array.from({ length: 11 }, (_, i) => knop("hint", { id: `h${i}` })))).toThrow(/hooguit 10/);
     expect(() => ball([knop("hint"), knop("hint")])).toThrow(/dezelfde code/);
   });
 });
@@ -456,7 +515,7 @@ describe("verhaal uit beheer", () => {
 describe("gastenboek", () => {
   const start = () => {
     const s = setup(3, 1, true);
-    return { ...s, code: s.w.cards.find((c) => c.action === "guestbook")!.code };
+    return { ...s, code: s.w.cards.find((c) => can(c, "book"))!.code };
   };
 
   test("een berichtje blijft staan, ook na een nieuw spel", () => {
@@ -466,17 +525,18 @@ describe("gastenboek", () => {
     ctx.now += MIN;
     const { card } = writeInBook(w, players[1]!, code, "Tot snel", ctx);
     if (card.kind !== "place") throw new Error();
-    expect(card.book.map((b) => [b.name, b.text])).toEqual([["Speler 2", "Tot snel"], ["Speler 1", "Leuk feest.\nDank!"]]);
+    expect(card.book!.map((b) => [b.name, b.text])).toEqual([["Speler 2", "Tot snel"], ["Speler 1", "Leuk feest.\nDank!"]]);
     admin.newGame(w, ctx);
     expect(scan(w, addPlayer(w, gameCard, "Later", ctx), code, ctx)).toMatchObject({ book: card.book });
     expect(() => writeInBook(w, w.game!.players[0]!, code, "  ", ctx)).toThrow(/tekens/);
   });
 
-  test("het speelt niet mee en meldt niemand aan of af", () => {
+  test("het is een gewone locatie, en meldt niemand aan of af", () => {
     const { w, ctx, players, code, game } = start();
     scan(w, players[0]!, code, ctx);
     writeInBook(w, players[0]!, code, "Hoi", ctx);
-    expect(game.visits).toHaveLength(0);
+    expect(game.visits).toHaveLength(1);
+    expect(w.spots!.some((x) => x.card === code)).toBe(true);
     expect(players[0]!.present).toBe(true);
     expect(() => join(w, code, "Nieuw", ctx)).toThrow(/gamekaart/);
     const lockers = lockersCode(w);

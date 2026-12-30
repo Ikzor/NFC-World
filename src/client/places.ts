@@ -1,7 +1,6 @@
 // Tabblad Locaties: lezen, en met Bewerk zelf inrichten. Er verandert pas iets na Bewaar.
-import { OFFERS, offersOf, PLACES, placeText, SPECIALS, STANDARD, type Offer, type OfferGet, type PlaceAction } from "../game/content";
+import { OFFER_GETS, OFFERS, type Offer, type OfferGet } from "../game/content";
 import { offerProblem } from "../game/engine";
-import { usedSpots } from "../game/lines";
 import type { AdminView } from "../game/views";
 import { cancelButton, confirmButton, h, some } from "./dom";
 import { itemPick } from "./editor";
@@ -12,7 +11,7 @@ import { act, state, type CardRow } from "./state";
 import { writeCards } from "./writer";
 
 /** code is leeg zolang de locatie nieuw is */
-interface Draft { code: string; name: string; action: PlaceAction; story: string; enabled: boolean; offers: Offer[] }
+interface Draft { code: string; name: string; story: string; enabled: boolean; offers: Offer[] }
 
 let chosen: string | null = null;
 let draft: Draft | null = null;
@@ -29,9 +28,12 @@ addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 
 const button = (label: string, click: () => void, cls = "small-button quiet") => h("button", { type: "button", class: cls, click }, label);
 const quoted = (names: string[]) => names.map((n) => `“${n}”`).join(", ");
+/** Welke lijnen deze locatie gebruiken, en in hoeveel opdrachten */
 const linesHere = (v: AdminView, code: string) => {
-  const spots = v.spots.filter((s) => s.now === code).map((s) => s.id);
-  return v.lines.filter((l) => [...usedSpots(l)].some((s) => spots.includes(s)));
+  // Twee plekken kunnen naar hetzelfde kaartje wijzen
+  const lines = new Map<string, { name: string; count: number }>();
+  for (const u of v.spots.filter((s) => s.now === code).flatMap((s) => s.used)) lines.set(u.line, { name: u.name, count: (lines.get(u.line)?.count ?? 0) + u.count });
+  return [...lines.values()];
 };
 
 function showStatus() {
@@ -70,16 +72,15 @@ function choose(code: string) {
   chosen = code;
   stopEditing();
 }
-/** Doet iets waar een nieuwe locatie uit komt, en laat die zien */
-async function create(action: string, body: object): Promise<boolean> {
+async function create(): Promise<boolean> {
   const before = new Set(state.view!.cards.map((c) => c.code));
-  if (!(await act(action, body, true))) return false;
+  if (!(await act("savePlace", { place: draft }, true))) return false;
   chosen = state.view!.cards.find((c) => !before.has(c.code))?.code ?? chosen;
   return true;
 }
 async function save() {
   // Een mislukte poging laat alles staan, met de reden erbij
-  if (await (draft!.code ? act("savePlace", { place: draft }, true) : create("savePlace", { place: draft }))) stopEditing();
+  if (await (draft!.code ? act("savePlace", { place: draft }, true) : create())) stopEditing();
   else if (state.view) showStatus();
   else state.render();
 }
@@ -88,32 +89,32 @@ async function save() {
 
 const often = (o: Offer) => (o.wait === null ? "Eén keer per speler." : o.wait === 0 ? "Zo vaak je wilt." : `Om de ${o.wait} ${o.wait === 1 ? "minuut" : "minuten"}.`);
 function tellOffer(v: AdminView, o: Offer): HTMLElement {
+  const { button: own, label } = OFFERS[o.get];
+  if (!own) return h("article", { class: "task-card" }, h("h3", {}, label), o.cost > 0 && h("p", { class: "small" }, `Kost ${o.cost} ${o.cost === 1 ? "fiche" : "fiches"}.`));
   const problem = offerProblem(v, o);
   const what = o.get === "item" ? v.items.find((i) => i.id === o.arg)?.name : o.get === "line" ? v.lines.find((l) => l.id === o.arg)?.name : o.get === "note" ? o.arg : null;
   return h("article", { class: "task-card" },
-    h("h3", {}, o.label || OFFERS[o.get].button),
-    h("p", {}, `Je krijgt ${OFFERS[o.get].label}${what ? `: ${what}` : ""}${/[.!?]$/.test(what ?? "") ? "" : "."}`),
+    h("h3", {}, o.label || own),
+    h("p", {}, `${label}${what ? `: ${what}` : ""}${/[.!?]$/.test(what ?? "") ? "" : "."}`),
     h("p", { class: "small" }, `${o.cost > 0 ? `Kost ${o.cost} ${o.cost === 1 ? "fiche" : "fiches"}.` : "Gratis."} ${often(o)}`),
     problem !== null && h("p", { class: "todo-line" }, problem));
 }
 
 function readPage(v: AdminView, c: CardRow): (Node | false)[] {
-  const offers = offersOf(c);
-  const special = SPECIALS[c.action!];
+  const offers = c.offers ?? [];
   const lines = linesHere(v, c.code);
-  const starts = lines.filter((l) => l.start === "scan" && v.spots.some((s) => s.id === l.spot && s.now === c.code));
+  const starts = v.lines.filter((l) => l.start === "scan" && v.spots.some((s) => s.id === l.spot && s.now === c.code));
   const player = v.game?.players.find((p) => p.id === currentPlayer());
   return [
     h("div", { class: "line-head" }, h("h2", {}, c.name!), button("Bewerk", () => edit({
-      code: c.code, name: c.name!, action: c.action!, story: placeText(c), enabled: !!c.enabled, offers: structuredClone(offers),
+      code: c.code, name: c.name!, story: c.story ?? "", enabled: !!c.enabled, offers: structuredClone(offers),
     }), "")),
     !c.enabled && h("p", { class: "todo-line off-line" }, "Deze locatie doet nu niet mee."),
-    !!placeText(c) && h("div", { class: "paper" }, h("p", { class: "story" }, placeText(c))),
-    !!special && h("p", {}, `${special}.`),
+    !!c.story && h("div", { class: "paper" }, h("p", { class: "story" }, c.story)),
     ...offers.map((o) => tellOffer(v, o)),
-    !special && offers.length === 0 && h("p", {}, "Hier valt niets te halen. Je ziet wel wie er was."),
+    offers.length === 0 && h("p", {}, "Hier kun je niets doen. Je ziet wel wie er was."),
     starts.length > 0 && h("p", {}, `Een scan begint de lijn ${quoted(starts.map((l) => l.name))}.`),
-    lines.length > 0 && h("p", { class: "small" }, `Komt voor in ${quoted(lines.map((l) => l.name))}.`),
+    h("p", { class: "small" }, lines.length === 0 ? "Nog geen opdracht gebruikt deze locatie." : `Gebruikt in ${lines.map((l) => `“${l.name}” (${l.count} keer)`).join(", ")}.`),
     h("div", { class: "buttons" },
       !!player && !!c.enabled && button(`Scan als ${player.name}`, () => scanCode(c.code), "quiet"),
       nfcSupported() && button(c.written ? "Schrijf het kaartje opnieuw" : "Schrijf het kaartje", () => writeCards([c]), "quiet"),
@@ -137,18 +138,20 @@ const number = (value: number, min: number, max: number, set: (n: number) => voi
 };
 
 function offerCard(v: AdminView, d: Draft, o: Offer): HTMLElement {
-  const label = h("input", { value: o.label, maxlength: "40", placeholder: OFFERS[o.get].button, class: "wide-field", "aria-label": "Tekst op de knop", input: () => { o.label = label.value; touch(); } });
+  const own = OFFERS[o.get].button;
+  const label = h("input", { value: o.label, maxlength: "40", placeholder: own ?? "", class: "wide-field", "aria-label": "Tekst op de knop", input: () => { o.label = label.value; touch(); } });
   const note = h("textarea", { rows: "2", maxlength: "400", placeholder: "Wat lees je?", "aria-label": "De tekst", input: () => { o.arg = note.value; touch(); } });
   note.value = o.get === "note" ? o.arg : "";
   return h("article", { class: "task-card" },
-    h("div", { class: "effect" }, h("span", {}, "Je krijgt"),
-      select(o.get, Object.entries(OFFERS).map(([k, x]) => [k, x.label]), (x) => { o.get = x as OfferGet; o.arg = ""; }, "Wat krijg je"),
+    h("div", { class: "effect" },
+      select(o.get, OFFER_GETS.filter((g) => g === o.get || OFFERS[g].button || !d.offers.some((x) => x.get === g)).map((g) => [g, OFFERS[g].label]),
+        (x) => { Object.assign(o, { get: x as OfferGet, arg: "", label: "", cost: x === "peek" ? 1 : 0 }); }, "Wat kun je doen"),
       o.get === "item" && itemPick(o.arg, (x) => { o.arg = x; }, null, () => touch(true)),
       o.get === "line" && select(o.arg, v.lines.map((l) => [l.id, l.on ? l.name : `${l.name} (doet niet mee)`]), (x) => { o.arg = x; }, "Welke lijn")),
     o.get === "note" && note,
-    h("div", { class: "effect" }, h("span", {}, "Op de knop staat"), label),
-    h("div", { class: "effect" }, h("span", {}, "Kost"), number(o.cost, 0, 20, (n) => { o.cost = n; }, "Prijs in fiches"), h("span", {}, "fiches")),
-    h("div", { class: "effect" }, h("span", {}, "Dit kan"),
+    !!own && h("div", { class: "effect" }, h("span", {}, "Op de knop staat"), label),
+    (!!own || o.get === "peek") && h("div", { class: "effect" }, h("span", {}, "Kost"), number(o.cost, 0, 20, (n) => { o.cost = n; }, "Prijs in fiches"), h("span", {}, "fiches")),
+    !!own && h("div", { class: "effect" }, h("span", {}, "Dit kan"),
       select(o.wait === null ? "once" : o.wait > 0 ? "wait" : "always", [["once", "één keer per speler"], ["wait", "om de zoveel minuten"], ["always", "zo vaak je wilt"]],
         (x) => { o.wait = x === "once" ? null : x === "wait" ? 30 : 0; }, "Hoe vaak"),
       !!o.wait && number(o.wait, 1, 1440, (n) => { o.wait = n; }, "Minuten"), !!o.wait && h("span", {}, "minuten")),
@@ -165,17 +168,12 @@ function editPage(v: AdminView, d: Draft): (Node | false)[] {
     h("div", { class: "line-head" }, name),
     h("label", { class: "check" }, on, "Doet mee"),
     h("div", { class: "paper" }, story),
-    h("label", {}, "Wat gebeurt hier verder?", select(SPECIALS[d.action] ? d.action : "", [["", "Niets bijzonders"], ...Object.entries(SPECIALS)],
-      // Een gewone plek houdt zijn soort, tenzij hij net iets bijzonders was
-      (x) => { d.action = (x || "plain") as PlaceAction; }, "Wat gebeurt hier verder")),
-    ...(d.action === "guestbook" ? [] : [
-      h("h3", {}, "Wat kun je hier krijgen?"),
-      ...d.offers.map((o) => offerCard(v, d, o)),
-      d.offers.length < 6 && h("div", {}, button("Voeg iets toe", () => {
-        d.offers.push({ id: `o${Math.random().toString(36).slice(2, 9)}`, get: "hint", arg: "", label: "", cost: 0, wait: null });
-        touch(true);
-      }, "quiet")),
-    ]),
+    h("h3", {}, "Wat kun je hier doen?"),
+    ...d.offers.map((o) => offerCard(v, d, o)),
+    d.offers.length < 10 && h("div", {}, button("Voeg iets toe", () => {
+      d.offers.push({ id: `o${Math.random().toString(36).slice(2, 9)}`, get: "hint", arg: "", label: "", cost: 0, wait: null });
+      touch(true);
+    }, "quiet")),
   ];
 }
 
@@ -183,28 +181,26 @@ function drawPage() {
   const v = state.view!;
   const card = v.cards.find((c) => c.code === chosen);
   page.replaceChildren(...some<Node>(...(draft ? editPage(v, draft) : card ? readPage(v, card)
-    : [h("section", { class: "panel" }, h("h2", {}, "Nog geen locaties"), h("p", {}, "Maak er een, of voeg er links een toe."))])));
+    : [h("section", { class: "panel" }, h("h2", {}, "Nog geen locaties"), h("p", {}, "Maak er links een."))])));
   if (draft) showStatus();
 }
 
 function drawList(v: AdminView, places: CardRow[]) {
   const about = (c: CardRow) => {
-    const offers = offersOf(c);
+    const offers = c.offers ?? [];
     if (!c.enabled) return "Doet niet mee";
     if (offers.some((o) => offerProblem(v, o))) return "Nog niet af";
-    return SPECIALS[c.action!]?.split(",")[0] ?? (offers[0] ? offers.map((o) => o.label || OFFERS[o.get].button).join(", ") : "Gewoon een plek");
+    return offers.map((o) => o.label || OFFERS[o.get].button || OFFERS[o.get].label).join(", ") || "Gewoon een plek";
   };
-  const missing = STANDARD.filter((a) => !v.cards.some((c) => c.action === a));
+  const row = (c: CardRow) => {
+    const uses = linesHere(v, c.code).reduce((n, l) => n + l.count, 0);
+    return h("button", { type: "button", class: `line-row counted ${c.enabled ? "" : "off"}`, "aria-pressed": c.code === chosen && draft?.code !== "" ? "true" : "false", click: () => choose(c.code) },
+      h("strong", {}, c.name!), h("b", { class: "count", title: "Zo vaak gebruiken opdrachten deze locatie", "aria-label": `${uses} keer gebruikt in opdrachten` }, String(uses)), h("span", {}, about(c)));
+  };
   listBox.replaceChildren(...some<Node>(
-    button("Nieuwe locatie", () => edit({ code: "", name: "", action: "plain", story: "", enabled: true, offers: [] }), ""),
-    ...places.map((c) => h("button", { type: "button", class: `line-row ${c.enabled ? "" : "off"}`, "aria-pressed": c.code === chosen && draft?.code !== "" ? "true" : "false", click: () => choose(c.code) },
-      h("strong", {}, c.name!), h("span", {}, about(c)))),
-    missing.length > 0 && h("section", { class: "group" }, h("h3", {}, "Klaar om toe te voegen"),
-      ...missing.map((a) => h("button", { type: "button", class: "line-row off", click: async () => {
-        if (!mayLeave()) return;
-        if (await create("addPlace", { name: PLACES[a].name, action: a })) stopEditing();
-        else state.render();
-      } }, h("strong", {}, `+ ${PLACES[a].name}`))))));
+    button("Nieuwe locatie", () => edit({ code: "", name: "", story: "", enabled: true, offers: [] }), ""),
+    ...places.map(row),
+    places.length > 0 && h("p", { class: "small" }, "Het nummer zegt hoe vaak opdrachten een locatie gebruiken.")));
 }
 
 export function placesTab(v: AdminView): HTMLElement {

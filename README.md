@@ -45,21 +45,21 @@ Spelen kan met 2 tot 60 spelers. Je stelt geen aantal in: het spel deelt alleen 
 
 ## Locaties, sporen en fiches
 
-In `/beheer` staat het tabblad **Locaties**. Links staan ze allemaal, met daaronder de standaardlocaties die je nog kunt toevoegen. Met **Nieuwe locatie** maak je er zelf een. Een locatie is eerst alleen te lezen; met **Bewerk** pas je hem aan, en er verandert pas iets na **Bewaar**.
+In `/beheer` staat het tabblad **Locaties**. Links staan ze allemaal, met een nummer: zo vaak gebruiken opdrachten die locatie. Met **Nieuwe locatie** maak je er zelf een. Een locatie is eerst alleen te lezen; met **Bewerk** pas je hem aan, en er verandert pas iets na **Bewaar**.
 
-- **Knoppen:** met **Voeg iets toe** kies je wat een speler er krijgt: een feit over een ander, spullen, een fiche, een loper, een vermomming, een tekst of een opdracht (een lijn). Per knop kies je de prijs en hoe vaak het mag.
-- **Iets bijzonders:** gokken, afluisteren, samen scannen, kluisjes, het gastenboek, of horen wie er ergens anders was.
-- **Verwijder** haalt een locatie weg. Heeft een lijn hem nodig, dan staat dat erbij.
+- **Wat kun je hier doen?** Met **Voeg iets toe** kies je uit een vast lijstje. Een speler kan er een feit over een ander, spullen, een fiche, een loper, een vermomming, een tekst of een opdracht (een lijn) krijgen. Per knop kies je de prijs en hoe vaak het mag.
+- In hetzelfde lijstje staan gokken, samen scannen, inbreken in kluisjes, schrijven in het gastenboek, horen waar het druk is en vragen wie er ergens anders was. Een locatie mag er meer hebben.
+- **Verwijder** haalt een locatie echt weg. Wat een speler daar nog moest doen, vervalt. Een lijn die hem nodig heeft, vraagt om een andere plek. Maak je later een locatie met dezelfde naam, dan past die er weer in.
 - Een andere naam breekt geen lijn: teksten met de oude naam blijven werken.
 
-Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, zonder knoppen, dan speel je zonder fiches en sporen.
+Met 2 tot 5 spelers zijn vier of vijf locaties waarschijnlijk genoeg. Doen alleen de kluisjes mee, zonder iets anders, dan speel je zonder fiches en sporen.
 
 Voor elke locatie geldt:
 
 - Je scant, je ziet de codenamen van de laatste 3 bezoekers (5 vanaf 20 spelers, en minder als jullie met 2 of 3 zijn), en je komt er zelf bij.
 - Je spoor wissen kost 1 fiche. Iedereen begint met 2 fiches.
 
-Zo beginnen de standaardlocaties:
+Een allereerste spel begint met deze voorbeelden. Ze staan niet vast: je kunt ze allemaal aanpassen of weghalen.
 
 | Locatie | Wat je er kunt doen |
 | --- | --- |
@@ -72,7 +72,7 @@ Zo beginnen de standaardlocaties:
 | Kapstok | Eén keer per halfuur een aanwijzing over iemand |
 | Balkon | Zien waar het de laatste 30 minuten druk was |
 | Kluisjes | Je eigen gegevens bekijken, of in het kluisje van een ander de codenaam vinden |
-| Gastenboek | Een berichtje achterlaten en die van anderen lezen. Het speelt niet mee: geen opdrachten, sporen of fiches. Berichtjes blijven ook na een nieuw spel staan |
+| Gastenboek | Een berichtje achterlaten en die van anderen lezen. Berichtjes blijven ook na een nieuw spel staan |
 
 Hang het kaartje van de WC naast de deur, houd dat van de keuken weg van het fornuis en leg de buitenkaartjes droog.
 
@@ -144,7 +144,7 @@ node demo.mjs                    # proefversie in één bestand, zonder server
 | --- | --- |
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
 | `src/game/lines.ts` | Lijnen: opdrachten die op elkaar aansluiten |
-| `src/game/starters.ts` | De ene voorbeeldlijn en de plekken waarmee je begint |
+| `src/game/starters.ts` | De ene voorbeeldlijn en de voorbeeldlocaties |
 | `src/game/tell.ts` | Vertelt een lijn na in gewone zinnen |
 | `src/game/content.ts` | Codenamen, dekmantels, locaties en vaste teksten |
 | `src/api.ts` | Vertaalt een verzoek naar een spelregel |

@@ -1,5 +1,5 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
-import type { Offer, PlaceAction, TextKey } from "./content";
+import type { Offer, TextKey } from "./content";
 import type { Item, Line, Problem, QuestState, Spot } from "./lines";
 import type { CardKind, PingKind, SecretContent } from "./engine";
 
@@ -75,18 +75,19 @@ export type CardView =
       codename: string | null; question: string; options: string[]; canPick: boolean;
     }
   | {
-      kind: "place"; name: string; action: PlaceAction; text: string; notices: string[]; active: boolean;
+      kind: "place"; name: string; text: string; notices: string[]; active: boolean;
       visitors: Visitor[];
       trace: Trace | null;
       /** gone: dit kon maar één keer */
       offers: { id: string; label: string; cost: number; againAt: number | null; gone: boolean }[];
-      chipAt: number | null;
+      /** Wat null is, kan hier niet */
+      gamble: { againAt: number | null } | null;
       /** Van wie er kluisjes zijn */
-      lockers: { id: string; name: string }[];
+      lockers: { id: string; name: string }[] | null;
       /** Berichtjes in het gastenboek, nieuwste eerst */
-      book: { at: number; name: string; text: string }[];
-      elsewhere: { code: string; name: string }[];
-      busy: { name: string; count: number }[];
+      book: { at: number; name: string; text: string }[] | null;
+      peek: { cost: number; places: { code: string; name: string }[] } | null;
+      busy: { name: string; count: number }[] | null;
     }
   | { kind: "secret"; story: string | null; found: string; first: boolean; notices: string[] };
 
@@ -107,8 +108,8 @@ export interface AdminView {
   /** Om de zoveel minuten een nieuwe lijn; 0 is uit */
   every: number;
   items: Item[];
-  /** now: het kaartje dat er nu bij hoort */
-  spots: (Spot & { now: string | null })[];
+  /** now: het kaartje dat er nu bij hoort. used: in welke lijnen, en in hoeveel opdrachten. */
+  spots: (Spot & { now: string | null; used: { line: string; name: string; count: number }[] })[];
   lines: (Line & { problems: Problem[]; players: number; played: number })[];
   /** Lopende lijnen eerst, dan de laatst afgelopen */
   runs: {
@@ -119,7 +120,7 @@ export interface AdminView {
   }[];
   cards: {
     code: string; kind: CardKind; number: number; written: boolean;
-    place: string; content: SecretContent; item?: string; name?: string; action?: PlaceAction; enabled?: boolean; offers?: Offer[]; story?: string; owner: string | null;
+    place: string; content: SecretContent; item?: string; name?: string; enabled?: boolean; offers?: Offer[]; story?: string; owner: string | null;
   }[];
   game: null | {
     talk: boolean; nextRound: number | null;

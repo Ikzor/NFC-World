@@ -51,13 +51,12 @@ export function adminAction(action: string, b: Body, w: WorldState, ctx: Ctx): A
       break;
     }
     case "addPlaces": admin.addPlaces(w, ctx); break;
-    case "addPlace": admin.addPlace(w, str(b, "name"), str(b, "action"), ctx); break;
     case "savePlace": {
       if (!b.place || typeof b.place !== "object") throw new HttpError(400, "Ongeldige invoer.");
       admin.savePlace(w, b.place as Record<string, unknown>, ctx);
       break;
     }
-    case "deleteCard": admin.deleteCard(w, str(b, "code")); break;
+    case "deleteCard": admin.deleteCard(w, str(b, "code"), ctx); break;
     case "setWritten": admin.setWritten(w, str(b, "code"), b.written === true); break;
     case "setSecret": admin.setSecret(w, str(b, "code"), str(b, "place"), str(b, "content"), str(b, "story"), str(b, "item")); break;
     case "setTexts": {

@@ -125,7 +125,7 @@ const check = (label: string, on: boolean, set: (v: boolean) => void) => {
   const el = h("input", { type: "checkbox", checked: on, change: () => { set(el.checked); touch(); } });
   return h("label", { class: "check" }, el, label);
 };
-const spotOptions = (): Option[] => state.view!.spots.map((s) => [s.id, s.name]);
+const spotOptions = (): Option[] => state.view!.spots.filter((s) => !s.gone).map((s) => [s.id, s.name]);
 const roleOptions = (line: Line): Option[] => line.roles.map((r) => [r.id, r.name || "Zonder naam"]);
 
 /** Kies spullen, of maak ze ter plekke */
@@ -388,7 +388,7 @@ const bareLine = ({ problems: _, players: __, played: ___, ...line }: AdminView[
 
 function saveFile(v: AdminView) {
   const lines = v.lines.map(bareLine);
-  const spots = v.spots.filter((s) => !s.action).map((s) => ({ id: s.id, name: s.name, was: s.was }));
+  const spots = v.spots.filter((s) => s.used.length > 0).map((s) => ({ id: s.id, name: s.name, was: s.was }));
   const url = URL.createObjectURL(new Blob([JSON.stringify({ items: v.items, spots, lines }, null, 1)], { type: "application/json" }));
   h("a", { href: url, download: "lijnen.json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);

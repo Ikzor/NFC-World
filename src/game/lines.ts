@@ -4,14 +4,14 @@ import {
   addLog, byId, GameError, giveFact, needGame, owns, pushPing, randomCode, releasePings, shuffle, textOf,
   type Card, type Ctx, type Game, type Player, type WorldState,
 } from "./engine";
-import { FACT_KEYS, FACTS, MINUTE, type PlaceAction } from "./content";
-import { LINES, SPOTS } from "./starters";
+import { FACT_KEYS, FACTS, MINUTE, OFFERS } from "./content";
+import { EXAMPLES, LINES } from "./starters";
 import type { AskView, QuestStatus, QuestView } from "./views";
 
 // ---------- wat de beheerder schrijft ----------
 
 /** Een plek met een vaste code. Welk kaartje erbij hoort, kan altijd veranderen. */
-export interface Spot { id: string; name: string; card: string | null; /** Zonder gekozen kaartje: de eerste locatie van deze soort */ action?: PlaceAction; /** Eerdere namen, want die kunnen nog in teksten staan */ was?: string[] }
+export interface Spot { id: string; name: string; card: string | null; /** Eerdere namen, want die kunnen nog in teksten staan */ was?: string[]; /** Het kaartje is weggehaald */ gone?: boolean }
 export interface Item { id: string; name: string; text: string; /** De drager weet niet dat hij het heeft */ hidden: boolean }
 
 /** random: het spel kiest iemand. scan: wie er gescand wordt. finder: wie een kaartje vindt en nog geen rol heeft. */
@@ -130,10 +130,7 @@ const inSentence = (label: string) => label.replace(/^(De|Het|Een) /, (word) => 
 
 export function spotCard(w: Pick<WorldState, "cards">, spot: Spot | undefined): Card | null {
   if (!spot) return null;
-  const chosen = w.cards.find((c) => c.code === spot.card);
-  if (chosen) return chosen;
-  const same = w.cards.filter((c) => c.kind === "place" && c.action === spot.action);
-  return same.find((c) => c.enabled) ?? same[0] ?? null;
+  return w.cards.find((c) => c.code === spot.card) ?? null;
 }
 const spotName = (w: WorldState, spot: Spot) => spotCard(w, spot)?.name ?? spot.name;
 /** Elke naam waaronder een tekst een plek kan noemen; de huidige eerst */
@@ -141,29 +138,80 @@ const spotWords = (w: WorldState) => (w.spots ?? []).flatMap((s) => [spotName(w,
 const spotsAt = (w: WorldState, code: string) => (w.spots ?? []).filter((s) => spotCard(w, s)?.code === code).map((s) => s.id);
 
 /** Een nieuwe locatie of een nieuw voorwerp is meteen te gebruiken in een lijn */
-export function newSpot(w: WorldState, card: Card) {
+export function newSpot(w: WorldState, card: Card, wanted?: string) {
   const spots = (w.spots ??= []);
-  if (card.action === "guestbook" || spots.some((s) => spotCard(w, s)?.code === card.code)) return;
-  const base = bare(card.name!).replace(/ /g, "-").toUpperCase() || "PLEK";
+  if (spots.some((s) => s.card === card.code)) return;
+  // Een lijn kan al op een plek met deze naam wachten
+  const waiting = spots.find((s) => !spotCard(w, s) && (s.id === wanted || [s.name, ...(s.was ?? [])].some((n) => bare(n) === bare(card.name!))));
+  if (waiting) {
+    waiting.card = card.code;
+    delete waiting.gone;
+    return;
+  }
+  const base = wanted ?? (bare(card.name!).replace(/ /g, "-").toUpperCase() || "PLEK");
   let id = base;
   for (let n = 2; spots.some((s) => s.id === id); n++) id = `${base}-${n}`;
   spots.push({ id, name: card.name!, card: card.code });
 }
 
-/** Voor een naam of soort verandert: lijnen blijven dit kaartje bedoelen, en teksten met de oude naam blijven kloppen */
+/** Voor een naam verandert: lijnen blijven dit kaartje bedoelen, en teksten met de oude naam blijven kloppen */
 export function keepSpot(w: WorldState, card: Card, name: string) {
   for (const s of w.spots ?? []) if (spotCard(w, s)?.code === card.code) {
-    s.card = card.code;
     if (card.name !== name) s.was = [...new Set([card.name!, ...(s.was ?? [])])].slice(0, 10);
   }
 }
-/** Het kaartje is weg. Een eigen plek die nergens in staat, gaat mee. */
-export function forgetSpot(w: WorldState, code: string) {
-  const all = JSON.stringify([w.lines ?? [], w.game?.scripts ?? {}]);
-  const words = plain(all);
-  w.spots = (w.spots ?? []).filter((s) => s.card !== code || !!s.action || all.includes(`"${s.id}"`) || all.includes(`"spot:${s.id}"`)
-    || [s.id, s.name, ...(s.was ?? [])].some((n) => words.includes(bare(n))));
-  for (const s of w.spots) if (s.card === code) s.card = null;
+/** Het kaartje is weg. Een plek die geen lijn noemt, gaat mee. */
+export function forgetSpot(w: WorldState, card: Card) {
+  for (const s of w.spots ?? []) if (s.card === card.code) {
+    if (card.name && card.name !== s.name) Object.assign(s, { name: card.name, was: [s.name, ...(s.was ?? [])] });
+    Object.assign(s, { card: null, gone: true });
+  }
+  const running = Object.values(w.game?.scripts ?? {});
+  w.spots = (w.spots ?? []).filter((s) => !s.gone || usesOf(w, s.id).length > 0 || usesOf(w, s.id, running).length > 0);
+}
+/** Opdrachten die op deze plek wachten, vervallen */
+export function closeAt(w: WorldState, code: string, ctx: Ctx) {
+  const spots = spotsAt(w, code);
+  for (const r of w.game?.runs ?? []) for (const q of r.quests)
+    if (isAlive(q) && targets(taskOf(scriptOf(w.game!, r), q.task)!, "spot:").some((s) => spots.includes(s))) Object.assign(q, { state: "closed", endedAt: ctx.now });
+}
+
+/** Hoeveel opdrachten per lijn deze plek gebruiken: om te scannen, om te beginnen of in de tekst. Een lijn die er begint, telt ook. */
+export function usesOf(w: WorldState, id: string, lines = linesOf(w)): { line: string; name: string; count: number }[] {
+  const spots = spotWords(w);
+  return lines.flatMap((line) => {
+    const named = (text: string) => wordsIn(text).some((word) => {
+      const known = readWord(word, { roles: line.roles, spots, items: w.items ?? [] });
+      return known?.is === "spot" && known.spot === id;
+    });
+    const count = Number(line.start === "scan" && line.spot === id) + line.tasks.filter((t) => targets(t, "spot:").includes(id)
+      || (t.begin?.kind === "scan" && t.begin.spot === id) || [t.text, t.question, ...Object.values(t.then).flat().filter((e) => e.do === "note").map((e) => e.arg)].some(named)).length;
+    return count > 0 ? [{ line: line.id, name: line.name, count }] : [];
+  });
+}
+
+/** Tot 0.20 had elke locatie een vaste soort, en wees een plek zonder kaartje naar de eerste van die soort */
+export function freePlaces(w: WorldState) {
+  type Old<T> = T & { action?: string };
+  const places = w.cards.filter((c) => c.kind === "place") as Old<Card>[];
+  if (![...places, ...(w.spots ?? []) as Old<Spot>[]].some((x) => x.action !== undefined)) return;
+  for (const s of (w.spots ?? []) as Old<Spot>[]) {
+    if (s.action === undefined) continue;
+    const same = places.filter((c) => c.action === s.action);
+    if (!spotCard(w, s)) s.card = (same.find((c) => c.enabled) ?? same[0])?.code ?? null;
+    if (!s.card) s.gone = true;
+    delete s.action;
+  }
+  for (const c of places) {
+    const kind = EXAMPLES.find((x) => x.was === c.action);
+    const extra = kind?.offers.filter((o) => !OFFERS[o.get].button) ?? [];
+    c.offers ??= kind?.offers.filter((o) => OFFERS[o.get].button) ?? [];
+    c.offers = structuredClone([...c.offers.filter((o) => c.action !== "guestbook" && !extra.some((x) => x.id === o.id)), ...extra]);
+    c.story ??= kind?.text ?? "";
+    delete c.action;
+  }
+  for (const c of places) newSpot(w, c);
+  w.spots = (w.spots ?? []).filter((s) => !s.gone || usesOf(w, s.id).length > 0);
 }
 
 type Words = { roles: Role[]; spots: { id: string; name: string }[]; items: Item[] };
@@ -258,7 +306,7 @@ export function problemsOf(w: WorldState, line: Line): Problem[] {
     const spot = w.spots?.find((s) => s.id === id);
     if (!spot) return add("Kies een plek.", task);
     const card = spotCard(w, spot);
-    if (!card) add(`Bij “${spot.name}” hoort nog geen kaartje.`, task);
+    if (!card) add(spot.gone ? `“${spot.name}” is weg. Kies een andere plek.` : `Bij “${spot.name}” hoort nog geen kaartje.`, task);
     else if (card.kind === "place" && !card.enabled) add(`${card.name} doet nu niet mee.`, task);
   };
   if (!line.name) add("Geef de lijn een naam.");
@@ -366,7 +414,7 @@ const missing = <T extends { id: string }>(have: T[] | undefined, all: T[]) =>
 /** Zet de eerste lijn en de plekken klaar; wat er al is, blijft zoals het is */
 export function addStarters(w: WorldState) {
   w.items ??= [];
-  w.spots = missing(w.spots, SPOTS);
+  w.spots ??= [];
   w.lines = missing(w.lines, LINES);
   // Eigen locaties van voor deze versie horen ook een plek te hebben
   for (const c of w.cards) if (c.kind === "place" || c.kind === "prop") newSpot(w, c);
@@ -780,7 +828,7 @@ export function linesView(w: WorldState, ctx: Ctx) {
   return {
     every: w.every ?? 30,
     items: w.items ?? [],
-    spots: (w.spots ?? []).map((s) => ({ ...s, name: spotName(w, s), was: [s.name, ...(s.was ?? [])], now: spotCard(w, s)?.code ?? null })),
+    spots: (w.spots ?? []).map((s) => ({ ...s, name: spotName(w, s), was: [s.name, ...(s.was ?? [])], now: spotCard(w, s)?.code ?? null, used: usesOf(w, s.id) })),
     lines: linesOf(w).map((l) => ({ ...l, problems: problemsOf(w, l), players: minPlayers(l), played: game?.played[l.id] ?? 0 })),
     runs: [...runs.filter(isRunning), ...runs.filter((r) => !isRunning(r))].slice(0, 40).map((r) => {
       const line = scriptOf(game!, r);
@@ -848,8 +896,19 @@ export const linesAdmin = {
     const before = structuredClone({ lines: w.lines, items: w.items, spots: w.spots });
     try {
       for (const item of list(file.items, 200).filter(code)) linesAdmin.saveItem(w, item);
-      w.spots = missing(w.spots, list(file.spots, 100).filter(code).map((s): Spot => ({ id: text(s.id, 40), name: text(s.name, 60), card: null, ...(Array.isArray(s.was) ? { was: s.was.slice(0, 10).map((n) => text(n, 60)) } : {}) })));
+      const known = list(file.spots, 100).filter(code).map((s): Spot => ({
+        id: text(s.id, 40), name: text(s.name, 60), card: null, ...(Array.isArray(s.was) ? { was: s.was.slice(0, 10).map((n) => text(n, 60)) } : {}),
+      }));
+      // Oudere bestanden noemen de plekken van toen zonder ze uit te schrijven
+      const added = [...known, ...EXAMPLES.filter((x) => !known.some((s) => s.id === x.id)).map((x): Spot => ({ id: x.id, name: x.name, card: null, ...(w.cards.some((c) => c.kind === "place") ? { gone: true } : {}) }))]
+        .filter((s) => !w.spots?.some((x) => x.id === s.id));
+      w.spots = [...(w.spots ?? []), ...added];
       for (const line of lines) linesAdmin.saveLine(w, line);
+      w.spots = w.spots.filter((s) => !added.includes(s) || usesOf(w, s.id).length > 0);
+      for (const s of added) {
+        s.card = w.cards.find((c) => c.kind === "place" && bare(c.name!) === bare(s.name))?.code ?? null;
+        if (s.card) delete s.gone;
+      }
     } catch (e) {
       Object.assign(w, before);
       throw e;
@@ -877,6 +936,7 @@ export const linesAdmin = {
     if (!spot) throw new GameError("Deze plek bestaat niet meer.");
     if (card !== null && !w.cards.some((c) => c.code === card && ["place", "secret", "prop"].includes(c.kind))) throw new GameError("Kies een locatie, een voorwerp of een geheime kaart.");
     spot.card = card;
+    if (card) delete spot.gone;
   },
   /** Start een hele lijn, bij een gekozen speler of bij wie weinig te doen heeft */
   startLine(w: WorldState, id: string, playerId: string | null, ctx: Ctx) {
