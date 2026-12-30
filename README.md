@@ -89,7 +89,9 @@ Is er nog niets, dan maakt **Zet alles klaar** alle kaartjes, een spel en vier t
 
 ## Lijnen
 
-Een lijn is een groepje opdrachten die op elkaar aansluiten, met rollen voor verschillende spelers. Onder **Lijnen** pas je ze aan. Je ziet de kaart die de speler krijgt, en eronder staat in gewone zinnen wat er daarna gebeurt. Met **Bewerk** typ je direct op de kaart. Er verandert pas iets als je op **Bewaar** klikt; **Annuleer** zet alles terug.
+Een lijn is een groepje opdrachten die op elkaar aansluiten, met rollen voor verschillende spelers. Onder **Lijnen** pas je ze aan. Je ziet de kaart die de speler krijgt, en eronder staat in gewone zinnen wat er daarna gebeurt. Elke opdracht heeft een nummer en een eigen **Bewerk**, **Bewaar** en **Annuleer**, en er kunnen er meer tegelijk openstaan. Bewaar je er een, dan blijft wat je in een andere typte daar staan, nog niet bewaard. Naam, rollen en start van de lijn hebben bovenaan hun eigen **Bewerk**.
+
+Met de pijl klap je een opdracht in tot alleen de titel. **+ Volgende opdracht** zet er een direct onder die er meteen op volgt; stond er al een vervolg, dan komt de nieuwe ertussen. Met ↑ en ↓ schuif je, en volgden de twee op elkaar, dan draait de volgorde in het spel mee. Schuiven, toevoegen en kopiëren gaat meteen in.
 
 - **Beginnen:** een lijn weet zelf niet hoe hij begint. Een locatie, een gevonden kaart, de ID-kaart, binnenkomst, vaste tijden of een opdracht uit een andere lijn verwijst ernaar. Bij de lijn staat dan **Wordt gestart door**.
 - **Terug in de lijn:** een uitkomst mag naar een eerdere opdracht verwijzen. De speler krijgt die dan opnieuw, behalve als die nog openstaat of net is weggegooid. Gaat een kring vanzelf rond, zonder dat iemand iets doet, dan houdt hij op: bij alleen lezen meteen, en bij te laat zijn na drie keer.
@@ -151,6 +153,7 @@ node demo.mjs                    # proefversie in één bestand, zonder server
 | --- | --- |
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
 | `src/game/lines.ts` | Lijnen: opdrachten die op elkaar aansluiten |
+| `src/game/edit.ts` | Opdrachten toevoegen, kopiëren, schuiven en weghalen in een lijn |
 | `src/game/starts.ts` | Wat een lijn laat beginnen, voorwaarden, teams en stories |
 | `src/game/starters.ts` | De ene voorbeeldlijn en de voorbeeldlocaties |
 | `src/game/tell.ts` | Vertelt een lijn na in gewone zinnen |

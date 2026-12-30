@@ -110,7 +110,7 @@ export interface Run {
 
 export const MAX_OPEN = 4;
 const MAX_LINES = 80;
-const MAX_TASKS = 30;
+export const MAX_TASKS = 60;
 const MAX_SIZE = 700_000;
 const KEEP_RUNS = 300;
 /** Zo lang na het laatste teken van leven geldt iemand als weg */

@@ -90,6 +90,15 @@ async function enableNotifications() {
   await keepNotified(true);
 }
 
+/** Legt het gescande kaartje weg: terug naar het gewone scherm */
+function closeCard() {
+  card = message = null;
+  forget();
+  render();
+  top();
+}
+let forget = () => { history.replaceState(null, "", `/${location.hash}`); };
+
 /** Zo laat herladen hetzelfde kaartje zien. In beheer verandert het adres niet. */
 let remember = (code: string) => { history.replaceState(null, "", `/k/${code}${location.hash}`); };
 
@@ -259,6 +268,11 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
 
 const notice = (text: string) => h("p", { class: "hint" }, text);
 
+function closable(panel: HTMLElement | null) {
+  panel?.insertBefore(h("button", { type: "button", class: "small-button quiet close", click: closeCard }, "Sluit"), panel.firstChild);
+  return panel;
+}
+
 function cardPanel(c: CardView): HTMLElement | null {
   const panel = (title: string, ...body: (Node | string | null | false)[]) =>
     h("section", { class: "panel scan" }, h("h2", {}, title), ...body);
@@ -426,7 +440,7 @@ function render() {
   shown = state;
   if (!me) menuOpen = false;
   const opened = new Set([...main.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
-  const parts = me ? menuOpen ? menu(me) : [countdown(me), card && cardPanel(card), scanControl(), ...home(me)]
+  const parts = me ? menuOpen ? menu(me) : [countdown(me), card && closable(cardPanel(card)), scanControl(), ...home(me)]
     : as ? [] : [...welcome(), card?.kind !== "game" && scanControl()];
   main.replaceChildren(...some<Node>(
     me && h("header", {}, h("span", {}, me.name), h("b", {}, me.chips !== null ? chips(me.chips) : ""),
@@ -476,7 +490,7 @@ export function startPage() {
 /** De telefoon in beheer */
 export function startEmbedded(el: HTMLElement, key: () => string | null, onChange: () => void) {
   boot(el);
-  remember = () => {};
+  remember = forget = () => {};
   changed = onChange;
   return (player: string | null) => {
     if (player === as) return void refresh();

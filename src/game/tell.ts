@@ -50,8 +50,22 @@ function plainEffect(line: Line, e: Effect, t: Things): string {
   }
 }
 
+const closed = (s: string) => (/[.!?]”$|\.$/.test(s) ? s : `${s}.`);
 export const tellEffects = (line: Line, effects: Effect[], t: Things) =>
-  effects.map((e) => tellEffect(line, e, t)).map((s) => (/[.!?]”$|\.$/.test(s) ? s : `${s}.`)).join(" ");
+  effects.map((e) => tellEffect(line, e, t)).map(closed).join(" ");
+
+/** Kort vervolg met een nummer om op te klikken: "Naar 3.", "Terug naar 1." */
+export function tellStep(line: Line, task: Task, e: Effect, t: Things): { text: string; to?: string; after?: string } {
+  const to = line.tasks.findIndex((x) => x.id === e.arg);
+  if ((e.do !== "start" && e.do !== "close") || to < 0) return { text: closed(tellEffect(line, e, t)) };
+  const [c] = e.if ?? [];
+  const when = c ? `${c.is === "event" ? "Na" : "Voor"} ${eventName(t, c.arg)}: ` : "";
+  const who = e.role === "*" ? "iedereen" : e.role === "me" ? "wie dit deed" : role(line, e.role);
+  if (e.do === "close") return { text: `${when}Opdracht `, to: e.arg, after: ` vervalt voor ${who}.` };
+  const from = line.tasks.indexOf(task);
+  if (e.role !== roleOf(line, task)) return { text: `${when}${who[0]!.toUpperCase()}${who.slice(1)} krijgt `, to: e.arg, after: "." };
+  return { text: `${when}${to > from ? "Naar" : to < from ? "Terug naar" : "Opnieuw"} `, to: e.arg, after: "." };
+}
 
 /** Hoe een uitkomst heet: "Lukt het", "Mislukt het" of de keuze */
 export function keyLabel(line: Line, task: Task, key: string, t: Things): string {
