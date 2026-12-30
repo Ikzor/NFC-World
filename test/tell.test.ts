@@ -17,8 +17,9 @@ test("elke beginlijn is na te vertellen", () => {
 });
 
 test("een lijn in gewone zinnen", () => {
-  expect(tellLine(LINES[0]!, t).slice(0, 4)).toEqual([
-    "Deze lijn wordt rondgedeeld.",
+  expect(tellLine(LINES[0]!, t)[0]).toBe("Deze lijn start je zelf.");
+  expect(tellLine(LINES[0]!, t, ["De bar", "Vaste tijden"]).slice(0, 4)).toEqual([
+    "Deze lijn begint bij: de bar, Vaste tijden.",
     "Alfa krijgt “Opdracht A1”. Alfa scant de ID-kaart van Beta binnen 10 minuten.",
     "Lukt het? Beta krijgt de veer, zonder het te weten. Alfa krijgt opdracht “Opdracht A2”.",
     "Mislukt het? Beta leest: “Alfa was te laat: {codenaam Alfa}.”",

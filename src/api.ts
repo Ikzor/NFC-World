@@ -75,11 +75,23 @@ export function adminAction(action: string, b: Body, w: WorldState, ctx: Ctx): A
       admin.addPing(w, { kind, text: str(b, "text"), at: b.at === null ? null : num(b, "at"), repeat }, ctx);
       break;
     }
-    case "saveLine": admin.saveLine(w, b.line); break;
+    case "saveLine": {
+      admin.saveLine(w, b.line);
+      const { id } = b.line as { id: string };
+      if (Array.isArray(b.starts)) admin.setStarts(w, id, b.starts.map(String));
+      if (Array.isArray(b.stories)) admin.addToStories(w, id, b.stories.map(String));
+      break;
+    }
     case "deleteLine": admin.deleteLine(w, str(b, "id")); break;
     case "importLines": admin.importLines(w, b.file); break;
     case "saveItem": admin.saveItem(w, b); break;
     case "deleteItem": admin.deleteItem(w, str(b, "id")); break;
+    case "saveStarts": admin.saveStarts(w, str(b, "from"), b.offers); break;
+    case "saveTeam": admin.saveTeam(w, b); break;
+    case "deleteTeam": admin.deleteTeam(w, str(b, "id")); break;
+    case "setTeam": admin.setTeam(w, str(b, "player"), b.team === null ? null : str(b, "team")); break;
+    case "saveStory": admin.saveStory(w, b); break;
+    case "deleteStory": admin.deleteStory(w, str(b, "id")); break;
     case "setSpot": admin.setSpot(w, str(b, "id"), b.card === null ? null : str(b, "card")); break;
     case "startLine": admin.startLine(w, str(b, "id"), b.player === null ? null : str(b, "player"), ctx); break;
     case "giveTask": admin.giveTask(w, str(b, "id"), str(b, "task"), str(b, "player"), ctx); break;

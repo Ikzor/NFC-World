@@ -1,11 +1,12 @@
 // Alle spelregels. Geen netwerk, opslag of klok: tijd en toeval komen binnen via Ctx,
 // zodat elke regel te testen is.
 import {
-  CODENAME_FIRST, CODENAME_LAST, FACT_KEYS, FACTS, MINUTE, can, OFFER_GETS, OFFERS, TEXT_KEYS, TEXTS, type FactKey, type Offer, type OfferGet, type TextKey,
+  CODENAME_FIRST, CODENAME_LAST, FACT_KEYS, FACTS, MINUTE, can, CONDS, OFFER_GETS, OFFERS, TEXT_KEYS, TEXTS, type Cond, type CondKind, type FactKey, type Offer, type OfferGet, type TextKey,
 } from "./content";
 import {
-  addStarters, arrive, cardBusy, closeAt, forgetSpot, freePlaces, itemOf, keepSpot, linesAdmin, linesView, newSpot, nextLineTime, questsOf, stopRuns, takeLine, tick, type Item, type Line, type Run, type Spot,
+  addStarters, arrive, cardBusy, closeAt, forgetSpot, freePlaces, freeStarts, itemOf, joinTeam, keepSpot, linesAdmin, linesView, newSpot, nextLineTime, questsOf, stopRuns, takeLine, tick, type Item, type Line, type Run, type Spot,
 } from "./lines";
+import { allHold, condProblem, FIXED, handOver, startsAt, type FixedId, type Story, type Team } from "./starts";
 import { EXAMPLES } from "./starters";
 import type { AdminView, CardView, MeView } from "./views";
 
@@ -81,6 +82,12 @@ export interface Player {
   welcomed?: boolean;
   /** Lijnen die bij deze speler begonnen */
   began: string[];
+  /** Lijnen die bij deze speler begonnen en nu klaar zijn */
+  finished?: string[];
+  /** Lijnen die beginnen zodra het kan */
+  waiting?: string[];
+  /** Bij welk team; leeg is geen */
+  team?: string;
   /** Lijnen waar deze speler een rol in had */
   tookPart: string[];
   /** Spullen, ook onzichtbare */
@@ -166,6 +173,10 @@ export interface WorldState {
   lines?: Line[];
   items?: Item[];
   spots?: Spot[];
+  teams?: Team[];
+  stories?: Story[];
+  /** Lijnen die beginnen bij binnenkomst, op vaste tijden of met een ID-kaart */
+  fixed?: Record<FixedId, Offer[]>;
   /** Om de zoveel minuten krijgt iedereen een nieuwe lijn; 0 is uit */
   every?: number;
   /** Het gastenboek; blijft ook staan bij een nieuw spel */
@@ -195,6 +206,7 @@ export function upgrade(w: WorldState, ctx: Ctx): WorldState {
   vaultToLockers(w);
   freePlaces(w);
   if (!w.lines) addStarters(w);
+  freeStarts(w);
   if (w.game && !w.game.scripts) w.game = null;
   return w;
 }
@@ -678,7 +690,7 @@ function placeView(w: WorldState, game: Game, player: Player, card: Card, ctx: C
     active: !!card.enabled,
     visitors: visitorsAt(game, player, card.code),
     trace: visitOf(game, player.id, card.code)?.trace ?? null,
-    offers: card.enabled ? (card.offers ?? []).filter((o) => OFFERS[o.get].button && !offerProblem(w, o)).map((o) => ({
+    offers: card.enabled ? (card.offers ?? []).filter((o) => OFFERS[o.get].button && !o.auto && !offerProblem(w, o) && allHold(o, game, player)).map((o) => ({
       id: o.id, label: o.label || OFFERS[o.get].button!, cost: o.cost, ...lastUse(player, card, o, ctx),
     })) : [],
     gamble: has("gamble") ? { againAt: future(player.chipAt, ctx) } : null,
@@ -707,7 +719,12 @@ export function writeInBook(w: WorldState, player: Player, code: string, raw: st
 }
 
 /** Wat er nog mist aan een knop; spelers zien hem dan niet */
-export function offerProblem(w: Pick<WorldState, "items" | "lines">, o: Offer): string | null {
+export function offerProblem(w: Pick<WorldState, "items" | "lines" | "teams">, o: Offer): string | null {
+  for (const c of o.if ?? []) {
+    const problem = condProblem(w, c);
+    if (problem) return problem;
+  }
+  if (o.get === "team" && !w.teams?.some((t) => t.id === o.arg)) return "Kies het team.";
   if (o.get === "note" && !o.arg) return "Schrijf de tekst die je leest.";
   if (o.get === "item" && !w.items?.some((i) => i.id === o.arg)) return "Kies de spullen.";
   if (o.get !== "line") return null;
@@ -718,6 +735,8 @@ export function offerProblem(w: Pick<WorldState, "items" | "lines">, o: Offer): 
 const usedKey = (card: Card, o: Offer) => `${card.code}:${o.id}`;
 /** gone: dit kon maar één keer. againAt: vanaf dan kan het weer. */
 const lastUse = (player: Player, card: Card, o: Offer, ctx: Ctx): { gone: boolean; againAt: number | null } => {
+  // Een lijn doe je maar één keer, waar hij ook begint
+  if (o.get === "line") return { gone: player.began.includes(o.arg), againAt: null };
   const at = player.used[usedKey(card, o)];
   return { gone: at !== undefined && o.wait === null, againAt: at !== undefined && o.wait ? future(at + o.wait * MINUTE, ctx) : null };
 };
@@ -729,6 +748,7 @@ function receive(w: WorldState, game: Game, player: Player, o: Offer, ctx: Ctx):
     case "picklock": player.picklocks++; return "Je hebt een loper. Daarmee open je één kluisje.";
     case "disguise": player.disguises++; return "Je hebt een vermomming: een zonnebril met een snor eraan.";
     case "note": if (!player.notes.includes(o.arg)) player.notes.unshift(o.arg); return o.arg;
+    case "team": joinTeam(w, player, o.arg); return `Je hoort nu bij: ${w.teams!.find((t) => t.id === o.arg)!.name}.`;
     case "line": takeLine(w, game, player, o.arg, ctx); return "Je hebt een nieuwe opdracht.";
     case "item": {
       const item = itemOf(w, o.arg)!;
@@ -805,7 +825,7 @@ export function actAtPlace(w: WorldState, player: Player, code: string, move: Pl
     }
     case "use": {
       const o = card.offers?.find((x) => x.id === move.offer);
-      if (!o || !OFFERS[o.get].button || offerProblem(w, o)) throw new GameError("Dat kan hier niet.");
+      if (!o || !OFFERS[o.get].button || o.auto || offerProblem(w, o) || !allHold(o, game, player)) throw new GameError("Dat kan hier niet.");
       const { gone, againAt } = lastUse(player, card, o, ctx);
       if (gone) throw new GameError("Dat kon hier maar één keer.");
       if (againAt) throw new GameError("Dat kan nog niet. Kom later terug.");
@@ -827,7 +847,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
   return {
     talk: game.talk,
     name: player.name, present: player.present, recovery: player.recovery, reachable: canReach(game, player.id),
-    codename: player.codename,
+    codename: player.codename, team: w.teams?.find((t) => t.id === player.team)?.name ?? null,
     cover: FACT_KEYS.map((f) => factView(player, f)),
     hasPass: owns(w, game, player.id, "pass"),
     picklocks: player.picklocks,
@@ -888,16 +908,22 @@ function addExample(w: WorldState, id: string, ctx: Ctx) {
 
 const cleanStory = (story: string) => story.trim().slice(0, 500) || undefined;
 
-const MAX_OFFERS = 10;
-function cleanOffers(raw: unknown): Offer[] {
-  const list = Array.isArray(raw) ? raw as Record<string, unknown>[] : [];
-  if (list.length > MAX_OFFERS) throw new GameError(`Een locatie heeft hooguit ${MAX_OFFERS} dingen om te doen.`);
+export const MAX_OFFERS = 30;
+export function cleanOffers(raw: unknown, max = MAX_OFFERS): Offer[] {
+  const list = (Array.isArray(raw) ? raw as Record<string, unknown>[] : []).filter((o) => !!o && typeof o === "object");
+  if (list.length > max) throw new GameError(`Hier passen hooguit ${max} dingen.`);
   const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   const whole = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : 0);
-  const offers = list.filter((o) => !!o && typeof o === "object").map((o): Offer => ({
+  const offers = list.map((o): Offer => ({
     id: text(o.id, 40), get: OFFER_GETS.find((g) => g === o.get) ?? "hint", arg: text(o.arg, 400),
     label: text(o.label, 40), cost: whole(o.cost, 20), wait: o.wait === null ? null : whole(o.wait, 1440),
-  }));
+  })).map((o, i): Offer => {
+    const given = list[i]!;
+    const conds = (Array.isArray(given.if) ? given.if as Record<string, unknown>[] : []).slice(0, 6)
+      .flatMap((c): Cond[] => { const is = (Object.keys(CONDS) as CondKind[]).find((k) => k === c?.is); return is ? [{ is, arg: text(c.arg, 40) }] : []; });
+    // Een lijn die vanzelf begint, heeft geen knop en dus ook geen prijs
+    return { ...o, ...(o.get === "line" && given.auto === true ? { auto: true, cost: 0, label: "", wait: null } : {}), ...(conds.length > 0 ? { if: conds } : {}) };
+  });
   if (offers.some((o) => !o.id) || new Set(offers.map((o) => o.id)).size < offers.length) throw new GameError("Twee knoppen hebben dezelfde code.");
   const twice = offers.find((o, i) => !OFFERS[o.get].button && offers.findIndex((x) => x.get === o.get) < i);
   if (twice) throw new GameError(`“${OFFERS[twice.get].label}” kan maar één keer op een locatie.`);
@@ -968,7 +994,7 @@ export const admin = {
     const card = w.cards.at(-1)!;
     card.name = name;
     const known = w.spots?.find((s) => s.id === spot);
-    if (known) known.card = card.code;
+    if (known) { known.card = card.code; handOver(w, known); }
     else newSpot(w, card);
   },
   setProp(w: WorldState, code: string, name: string, story: string) {
@@ -992,6 +1018,13 @@ export const admin = {
     if (!enabled && cardBusy(w, code)) throw new GameError("Iemand heeft deze locatie nu nodig voor een opdracht. Probeer het later.");
     keepSpot(w, card, name);
     Object.assign(card, next);
+  },
+  /** Welke lijnen hier beginnen: vast, of op een voorwerp of geheime kaart */
+  saveStarts(w: WorldState, from: string, raw: unknown) {
+    const list = startsAt(w, from);
+    if (!list || (!(from in FIXED) && cardOf(w, from).kind === "place")) throw new GameError("Hier kan geen lijn beginnen.");
+    const next = cleanOffers(raw, 80).filter((o) => o.get === "line");
+    list.splice(0, list.length, ...next.map((o) => ({ ...o, auto: true, label: "", cost: 0, wait: null })));
   },
   /** Een locatie kan altijd weg. Wat daar nog moest gebeuren, vervalt. */
   deleteCard(w: WorldState, code: string, ctx: Ctx) {
@@ -1073,7 +1106,7 @@ export const admin = {
         players: g.players.map((p) => ({
           id: p.id, name: p.name, present: p.present, recovery: p.recovery,
           reachable: canReach(g, p.id),
-          hasPass: owns(w, g, p.id, "pass"), test: !!p.test, codename: p.codename, items: p.items,
+          hasPass: owns(w, g, p.id, "pass"), test: !!p.test, codename: p.codename, items: p.items, team: p.team ?? null, finished: p.finished ?? [], began: p.began,
           open: g.runs.flatMap((r) => r.quests).filter((q) => q.playerId === p.id && q.state === "open").length,
         })),
       },
