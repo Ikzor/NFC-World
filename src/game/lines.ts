@@ -4,9 +4,11 @@ import {
   addLog, byId, cleanOffers, GameError, giveFact, needGame, owns, pushPing, randomCode, releasePings, shuffle, textOf,
   type Card, type Ctx, type Game, type Player, type WorldState,
 } from "./engine";
-import { FACT_KEYS, FACTS, MINUTE, OFFERS, type Offer } from "./content";
+import { FACT_KEYS, FACTS, MINUTE, OFFERS, type Cond, type Offer } from "./content";
 import { EXAMPLES, LINES } from "./starters";
-import { addStart, allHold, fixedOf, handOver, leadsTo, lineStart, sourcesOf, startersOf, startsAt, whereUsed, type Story, type Team } from "./starts";
+import {
+  addStart, allHold, EVENT_DO, eventAt, eventProblems, fixedOf, handOver, holds, leadsTo, lineStart, sourcesOf, startersOf, startsAt, whereUsed, type EventDo, type GameEvent, type Story, type Team,
+} from "./starts";
 import type { AskView, QuestStatus, QuestView } from "./views";
 
 // ---------- wat de beheerder schrijft ----------
@@ -23,9 +25,9 @@ export interface Role { id: string; name: string; pick: RolePick }
 export interface Begin { role: string; kind: "start" | "scan"; minutes: number; spot: string; item: string }
 /** by: de rol die scant, leeg is de speler zelf. what: spot:<plek>, id:<rol> of any:<rol> (een willekeurige ander, die deze rol krijgt) */
 export interface Scan { id: string; by: string; what: string }
-export type EffectKind = "start" | "close" | "give" | "take" | "note" | "chip" | "hint" | "line" | "team";
+export type EffectKind = "start" | "close" | "give" | "take" | "note" | "chip" | "hint" | "line" | "team" | "event";
 /** role "*" is iedereen, "me" is wie de opdracht deed. arg: een opdracht, een voorwerp, een tekst, een andere lijn of een team. */
-export interface Effect { role: string; do: EffectKind; arg: string }
+export interface Effect { role: string; do: EffectKind; arg: string; /** Alleen voor of na een gebeurtenis */ if?: Cond[] }
 
 export interface Task {
   id: string;
@@ -301,11 +303,15 @@ export const usedSpots = (line: Line) => new Set([
   ...line.tasks.flatMap((t) => [...targets(t, "spot:"), ...(t.begin?.kind === "scan" ? [t.begin.spot] : [])]),
 ]);
 
-export interface Problem { task: string | null; text: string }
+export interface Problem { task: string | null; text: string; /** Hoe vaak dit mist; leeg is één keer */ times?: number }
 /** Wat er nog mist voordat een lijn kan beginnen, in gewone taal */
 export function problemsOf(w: WorldState, line: Line): Problem[] {
   const out: Problem[] = [];
-  const add = (text: string, task: string | null = null) => { if (!out.some((p) => p.text === text && p.task === task)) out.push({ task, text }); };
+  const add = (text: string, task: string | null = null) => {
+    const same = out.find((p) => p.text === text && p.task === task);
+    if (same) same.times = (same.times ?? 1) + 1;
+    else out.push({ task, text });
+  };
   const hasRole = (id: string) => line.roles.some((r) => r.id === id);
   const item = (id: string) => !!itemOf(w, id);
   const checkSpot = (id: string, task: string | null) => {
@@ -354,6 +360,7 @@ export function problemsOf(w: WorldState, line: Line): Problem[] {
       if ((e.do === "give" || e.do === "take") && !item(e.arg)) say("Kies bij het vervolg de spullen.");
       if (e.do === "line" && !w.lines?.some((l) => l.id === e.arg)) say("Kies bij het vervolg een lijn.");
       if (e.do === "team" && !w.teams?.some((x) => x.id === e.arg)) say("Kies bij het vervolg een team.");
+      if ([...(e.do === "event" ? [e.arg] : []), ...(e.if ?? []).map((c) => c.arg)].some((x) => !w.happenings?.some((y) => y.id === x))) say("Kies bij het vervolg een gebeurtenis.");
       if (e.do === "note" && !e.arg) say("Schrijf het briefje bij het vervolg.");
     }
     const words = { roles: line.roles, spots: spotWords(w), items: w.items ?? [] };
@@ -382,8 +389,10 @@ const whole = (v: unknown, min: number, max: number) => (Number.isInteger(v) && 
 /** Bewaart alleen bekende velden. Half af mag: problemsOf zegt wat er nog mist. */
 export function cleanLine(raw: unknown, id: string, rev: number): Line {
   const l = (raw ?? {}) as Record<string, unknown>;
+  const conds = (v: unknown): Cond[] => list(v, 1).filter((c) => c.is === "event" || c.is === "noEvent").map((c) => ({ is: c.is as "event", arg: text(c.arg, 40) }));
   const effect = (e: Record<string, unknown>): Effect =>
-    ({ role: text(e.role, 40), do: oneOf(e.do, ["note", "start", "close", "give", "take", "chip", "hint", "line", "team"] as const), arg: text(e.arg, 400) });
+    ({ role: text(e.role, 40), do: oneOf(e.do, ["note", "start", "close", "give", "take", "chip", "hint", "line", "team", "event"] as const), arg: text(e.arg, 400),
+      ...(conds(e.if).length > 0 ? { if: conds(e.if) } : {}) });
   const line: Line = {
     id, rev, name: text(l.name, 60), on: l.on === true, repeat: l.repeat === true,
     roles: list(l.roles, 12).map((r) => ({ id: text(r.id, 40), name: text(r.name, 30), pick: oneOf(r.pick, ["random", "scan", "finder"] as const) })).filter((r) => r.id),
@@ -575,42 +584,56 @@ function finish(w: WorldState, game: Game, run: Run, quest: Quest, state: "done"
   Object.assign(quest, { state, endedAt: ctx.now });
   const line = scriptOf(game, run);
   const task = taskOf(line, quest.task)!;
-  const effects = state === "done" ? [...(task.then.done ?? []), ...(choice ? task.then[choice] ?? [] : [])] : task.then.failed ?? [];
+  // Eerst kijken wat er geldt, dan pas doen: een gebeurtenis uit dit rijtje telt pas hierna
+  const effects = (state === "done" ? [...(task.then.done ?? []), ...(choice ? task.then[choice] ?? [] : [])] : task.then.failed ?? []).filter((e) => (e.if ?? []).every((c) => holds(c, game, byId(game, quest.playerId), null)));
   for (const e of effects) {
     // In het vervolg is een rol eerst de speler die dit deed, zodat meer spelers dezelfde rol kunnen hebben
     const one = e.role === "*" ? null : e.role === "me" || e.role === quest.role ? byId(game, quest.playerId) : personFor(w, game, run, e.role, ctx);
     const who = e.role === "*" ? game.players.filter((p) => isHere(p, ctx)) : one ? [one] : [];
     for (const p of who) {
-      let told = false;
       switch (e.do) {
         case "start": { const next = taskOf(line, e.arg); if (next) deal(w, game, run, next, e.role === "me" || e.role === "*" ? quest.role : e.role, p, 0, ctx, actor); break; }
         case "close":
           for (const q of run.quests) if (q !== quest && q.task === e.arg && q.playerId === p.id && isAlive(q)) Object.assign(q, { state: "closed", endedAt: ctx.now });
           break;
-        case "give": give(w, p, e.arg, ctx); told = !itemOf(w, e.arg)?.hidden; break;
-        case "take": take(p, e.arg); break;
-        case "note": {
-          const text = fill(w, game, run, e.arg, task, ctx);
-          p.notes.unshift(text);
-          letter(p, text, ctx);
-          told = true;
-          break;
-        }
-        case "line": {
-          const next = linesOf(w).find((l) => l.id === e.arg);
-          if (!next?.on || p.began.includes(next.id) || p.waiting?.includes(next.id)) break;
-          // Kan het nu niet, dan zodra er genoeg anderen zijn
-          if (canBegin(w, game, next, p, ctx)) startRun(w, game, next, p, ctx, actor);
-          else (p.waiting ??= []).push(next.id);
-          break;
-        }
-        case "team": joinTeam(w, p, e.arg); letter(p, `Je hoort nu bij: ${w.teams?.find((t) => t.id === e.arg)?.name ?? "niemand"}.`, ctx); told = true; break;
-        case "chip": p.chips++; addLog(p, "Je krijgt een fiche.", ctx); break;
-        case "hint": { const note = giveFact(game, p, ctx); if (note) { letter(p, note, ctx); told = true; } break; }
+        case "event": happen(w, game, e.arg, p, ctx, actor); break;
+        case "note": affect(w, game, p, e.do, fill(w, game, run, e.arg, task, ctx), ctx, actor); break;
+        default: affect(w, game, p, e.do, e.arg, ctx, actor);
       }
-      if (told && p.id !== actor) nudge(w, game, p, "hint", ctx);
     }
   }
+}
+
+/** Wat een speler krijgt of kwijtraakt, door een opdracht of door een gebeurtenis */
+function affect(w: WorldState, game: Game, p: Player, what: EventDo, arg: string, ctx: Ctx, actor?: string) {
+  let told = false;
+  switch (what) {
+    case "give": give(w, p, arg, ctx); told = !!itemOf(w, arg) && !itemOf(w, arg)!.hidden; break;
+    case "take": take(p, arg); break;
+    case "note": p.notes.unshift(arg); letter(p, arg, ctx); told = true; break;
+    case "line": {
+      const next = linesOf(w).find((l) => l.id === arg);
+      if (!next?.on || p.began.includes(next.id) || p.waiting?.includes(next.id)) break;
+      // Kan het nu niet, dan zodra er genoeg anderen zijn
+      if (isHere(p, ctx) && canBegin(w, game, next, p, ctx)) startRun(w, game, next, p, ctx, actor);
+      else (p.waiting ??= []).push(next.id);
+      break;
+    }
+    case "team": joinTeam(w, p, arg); letter(p, `Je hoort nu bij: ${w.teams?.find((t) => t.id === arg)?.name ?? "niemand"}.`, ctx); told = true; break;
+    case "chip": p.chips++; addLog(p, "Je krijgt een fiche.", ctx); break;
+    case "hint": { const note = giveFact(game, p, ctx); if (note) { letter(p, note, ctx); told = true; } break; }
+  }
+  if (told && p.id !== actor) nudge(w, game, p, "hint", ctx);
+}
+
+/** Zet de schakelaar om. by: wie dat deed; niemand als het de klok was. */
+function happen(w: WorldState, game: Game, id: string, by: Player | null, ctx: Ctx, actor?: string) {
+  const event = w.happenings?.find((e) => e.id === id);
+  if (!event || game.happened?.[id]) return;
+  (game.happened ??= {})[id] = ctx.now;
+  // Een half ingevulde regel doet niets
+  for (const e of event.then) if (eventProblems(w, { ...event, then: [e] }).length === 0)
+    for (const p of e.who === "me" ? (by ? [by] : []) : game.players.filter((x) => x.present && (e.who === "*" || `team:${x.team}` === e.who))) affect(w, game, p, e.do, e.arg, ctx, actor);
 }
 
 // ---------- de klok ----------
@@ -625,6 +648,7 @@ export function tick(w: WorldState, game: Game, ctx: Ctx) {
       finish(w, game, run, q, "failed", null, ctx);
     }
   }
+  for (const e of w.happenings ?? []) { const at = eventAt(game, e); if (at !== null && ctx.now >= at) happen(w, game, e.id, null, ctx); }
   settle(game);
   for (const p of game.players) if (p.waiting?.length && isHere(p, ctx)) for (const id of [...p.waiting]) {
     const line = linesOf(w).find((l) => l.id === id);
@@ -699,9 +723,10 @@ function sendRound(w: WorldState, game: Game, ctx: Ctx): number {
 }
 
 /** Het volgende moment waarop er vanzelf iets gebeurt */
-export function nextLineTime(game: Game, now: number): number | null {
+export function nextLineTime(w: WorldState, game: Game, now: number): number | null {
   if (game.talk) return null;
   const times = game.runs.flatMap((r) => r.quests).flatMap((q) => (q.state === "wait" ? [q.at] : q.state === "open" && q.until !== null ? [q.until] : []));
+  for (const e of w.happenings ?? []) { const at = eventAt(game, e); if (at !== null) times.push(at); }
   // Is iedereen weg, dan hoeft het spel 's nachts niet door te tikken
   if (game.nextRound !== null && game.players.some((p) => isHere(p, { now, rand: Math.random }))) times.push(game.nextRound);
   return times.length > 0 ? Math.min(...times) : null;
@@ -896,6 +921,7 @@ export function linesView(w: WorldState, ctx: Ctx) {
     items: w.items ?? [],
     spots: (w.spots ?? []).map((s) => ({ ...s, name: spotName(w, s), was: [s.name, ...(s.was ?? [])], now: spotCard(w, s)?.code ?? null, used: usesOf(w, s.id) })),
     teams: w.teams ?? [], stories: w.stories ?? [], fixed: fixedOf(w),
+    happenings: (w.happenings ?? []).map((e) => ({ ...e, happenedAt: game?.happened?.[e.id] ?? null, at: game && !game.talk ? eventAt(game, e) : null })),
     lines: linesOf(w).map((l) => ({ ...l, by: startersOf(w, l.id), problems: problemsOf(w, l), players: minPlayers(l), played: game?.played[l.id] ?? 0 })),
     runs: [...runs.filter(isRunning), ...runs.filter((r) => !isRunning(r))].slice(0, 40).map((r) => {
       const line = scriptOf(game!, r);
@@ -968,12 +994,12 @@ export const linesAdmin = {
     for (const s of w.stories ?? []) s.lines = s.lines.filter((l) => l !== id);
   },
   /** Lijnen uit een bestand. Een lijn die er al staat, wordt vervangen; al het andere blijft. */
-  importLines(w: WorldState, raw: unknown) {
+  importLines(w: WorldState, raw: unknown, now = Date.now()) {
     const file = (raw ?? {}) as Record<string, unknown>;
     const coded = (x: Record<string, unknown>) => /^[A-Za-z0-9-]{1,40}$/.test(text(x.id, 41));
     const lines = list(file.lines, MAX_LINES).filter(coded);
     if (lines.length === 0) throw new GameError("In dit bestand staan geen lijnen.");
-    const before = structuredClone({ lines: w.lines, items: w.items, spots: w.spots, teams: w.teams, stories: w.stories, fixed: w.fixed, cards: w.cards });
+    const before = structuredClone({ lines: w.lines, items: w.items, spots: w.spots, teams: w.teams, stories: w.stories, happenings: w.happenings, fixed: w.fixed, cards: w.cards });
     const starts = [...list(file.starts, 400).map((s) => ({ from: text(s.from, 40), offers: cleanOffers([s.offer]) })),
       ...lines.map((l) => ({ from: oldStart(l) ?? "", offers: [lineStart(text(l.id, 40))] }))].filter((s) => s.from);
     try {
@@ -987,6 +1013,7 @@ export const linesAdmin = {
         .filter((s) => !w.spots?.some((x) => x.id === s.id));
       w.spots = [...(w.spots ?? []), ...added];
       for (const line of lines) linesAdmin.saveLine(w, line);
+      for (const event of list(file.happenings, 40).filter(coded)) linesAdmin.saveEvent(w, event, now);
       w.spots = w.spots.filter((s) => !added.includes(s) || starts.some((x) => x.from === s.id) || usesOf(w, s.id).length > 0);
       for (const s of added) {
         s.card = w.cards.find((c) => c.kind === "place" && bare(c.name!) === bare(s.name))?.code ?? null;
@@ -1029,6 +1056,34 @@ export const linesAdmin = {
     const story: Story = { id: code(raw.id), name: text(raw.name, 60), lines: [...new Set((Array.isArray(raw.lines) ? raw.lines : []).map((l) => text(l, 40)))].filter((l) => linesOf(w).some((x) => x.id === l)) };
     if (!story.name) throw new GameError("Geef de story een naam.");
     w.stories = put(w.stories, story, 40, "stories");
+  },
+  saveEvent(w: WorldState, raw: Record<string, unknown>, now: number) {
+    const old = w.happenings?.find((e) => e.id === raw.id);
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(text(raw.time, 5)) ? text(raw.time, 5) : "";
+    const event: GameEvent = {
+      id: code(raw.id), name: text(raw.name, 60), time, zone: text(raw.zone, 60), since: old && old.time === time ? old.since : now,
+      then: list(raw.then, 12).map((e) => ({ who: text(e.who, 60), do: oneOf(e.do, EVENT_DO), arg: text(e.arg, 400) })),
+    };
+    if (!event.name) throw new GameError("Geef de gebeurtenis een naam.");
+    w.happenings = put(w.happenings, event, 40, "gebeurtenissen");
+  },
+  deleteEvent(w: WorldState, id: string) {
+    const user = whereUsed(w, id);
+    if (user) throw new GameError(`Deze gebeurtenis wordt gebruikt in “${user}”.`);
+    w.happenings = (w.happenings ?? []).filter((e) => e.id !== id);
+    delete w.game?.happened?.[id];
+  },
+  /** Laat een gebeurtenis nu gebeuren, of zet hem terug. Wat er al door gebeurd is, blijft. */
+  setEvent(w: WorldState, id: string, on: boolean, playerId: string | null, ctx: Ctx) {
+    const game = needGame(w);
+    needOpen(game);
+    if (!w.happenings?.some((e) => e.id === id)) throw new GameError("Deze gebeurtenis bestaat niet meer.");
+    if (on) happen(w, game, id, playerId ? byId(game, playerId) : null, ctx);
+    else {
+      delete game.happened?.[id];
+      (game.undone ??= {})[id] = ctx.now;
+    }
+    releasePings(w, ctx);
   },
   /** De lijnen zelf blijven */
   deleteStory(w: WorldState, id: string) {

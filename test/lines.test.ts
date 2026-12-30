@@ -249,7 +249,7 @@ describe("starts, teams en stories", () => {
     expect(JSON.stringify(w.lines)).not.toMatch(/"start":"(round|scan|join)"/);
     expect(w.fixed!.join.map((o) => o.arg)).toEqual(["toost"]);
     expect(w.fixed!.round.map((o) => o.arg)).toEqual(["een"]);
-    expect(startersOf(w, "twee")).toEqual([{ from: code("DOOS"), name: "De doos", line: false }]);
+    expect(startersOf(w, "twee")).toEqual([{ from: code("DOOS"), name: "De doos", kind: "place" }]);
     // Nog eens inladen maakt niets dubbel
     admin.importLines(w, story);
     expect(startersOf(w, "twee")).toHaveLength(1);
@@ -278,7 +278,7 @@ describe("starts, teams en stories", () => {
     expect(q!.team).toBeUndefined();
     later(1);
     expect(p!.finished).toEqual(["kies"]);
-    expect(startersOf(w, "na")).toEqual([{ from: "kies", name: "Lijn kies", line: true }]);
+    expect(startersOf(w, "na")).toEqual([{ from: "kies", name: "Lijn kies", kind: "line" }]);
   });
 
   test("kan de volgende lijn nog niet, dan begint hij zodra er genoeg spelers zijn", () => {
@@ -368,5 +368,70 @@ describe("starts, teams en stories", () => {
     admin.setTeam(w, p!.id, "rood");
     expect(seen()).toEqual([]);
     expect(() => admin.deleteTeam(w, "rood")).toThrow(/De bar/);
+  });
+
+  test("een gebeurtenis: stil, door een opdracht, en daarna loopt het anders", () => {
+    const { w, ctx, players: [p, q], go, titles, answer } = world(2, simple("na"),
+      simple("bom", { failed: [{ role: "me", do: "event", arg: "boem" }], o1: [{ role: "me", do: "note", arg: "Rustig.", if: [{ is: "noEvent", arg: "boem" }] }, { role: "me", do: "note", arg: "Rook.", if: [{ is: "event", arg: "boem" }] }] }));
+    expect(w.lines!.find((l) => l.id === "bom")!.tasks[0]!.then.o1![0]!.if).toEqual([{ is: "noEvent", arg: "boem" }]);
+    expect(problemsOf(w, w.lines!.find((l) => l.id === "bom")!)).toEqual([{ task: "t", text: "Kies bij het vervolg een gebeurtenis.", times: 3 }]);
+    admin.saveEvent(w, { id: "boem", name: "De bom", time: "", then: [] }, ctx.now);
+    const bar = w.cards.find((c) => c.name === "De bar")!;
+    admin.savePlace(w, { ...bar, offers: [{ ...start("na", [{ is: "event", arg: "boem" }]) }] }, ctx);
+    go(q!, "BAR");
+    expect(titles(q!)).toEqual([]);
+    admin.startLine(w, "bom", q!.id, ctx);
+    answer(q!, "Keuze bom", "o1");
+    expect(q!.notes).toEqual(["Rustig."]);
+    admin.startLine(w, "bom", p!.id, ctx);
+    admin.forceQuest(w, w.game!.runs.at(-1)!.quests[0]!.id, "failed", ctx);
+    expect(w.game!.happened).toEqual({ boem: ctx.now });
+    // Stil: niemand krijgt bericht
+    expect([...p!.letters, ...q!.letters].map((l) => l.text)).toEqual(["Rustig."]);
+    go(q!, "BAR");
+    expect(titles(q!)).toEqual(["Keuze na"]);
+    expect(() => admin.deleteEvent(w, "boem")).toThrow(/gebruikt/);
+    admin.newGame(w, ctx);
+    expect(admin.view(w, ctx).happenings[0]!.happenedAt).toBeNull();
+  });
+
+  test("een gebeurtenis met een bericht aan één team, spullen voor iedereen en iets voor wie hem aanzet", () => {
+    const { w, ctx, players: [p, q, r] } = world(3);
+    admin.setTeam(w, p!.id, "rood");
+    admin.saveEvent(w, { id: "boem", name: "De bom", then: [{ who: "team:rood", do: "note", arg: "Boem." }, { who: "*", do: "give", arg: "steen" }, { who: "me", do: "team", arg: "blauw" }, { who: "*", do: "note", arg: "" }] }, ctx.now);
+    const chips = [p, q, r].map((x) => x!.notes.length);
+    admin.setEvent(w, "boem", true, q!.id, ctx);
+    admin.setEvent(w, "boem", true, q!.id, ctx);
+    expect([p, q, r].map((x) => x!.notes)).toEqual([["Boem."], [], []]);
+    expect([p, q, r].map((x) => x!.items)).toEqual([["steen"], ["steen"], ["steen"]]);
+    expect([p, q, r].map((x) => x!.team)).toEqual(["rood", "blauw", undefined]);
+    expect(chips).toEqual([0, 0, 0]);
+    admin.setEvent(w, "boem", false, null, ctx);
+    expect(w.game!.happened).toEqual({});
+    expect(() => admin.deleteTeam(w, "blauw")).toThrow(/De bom/);
+  });
+
+  test("een gebeurtenis op een vaste tijd komt één keer, en wekt de server", () => {
+    const { w, ctx } = world(1);
+    ctx.now = Date.UTC(2026, 11, 30, 20, 30, 20);
+    admin.newGame(w, ctx);
+    w.game!.nextRound = null;
+    admin.saveEvent(w, { id: "boem", name: "De bom", time: "22:00", zone: "Europe/Amsterdam", then: [] }, ctx.now);
+    const at = Date.UTC(2026, 11, 30, 21, 0);
+    expect(nextPing(w, ctx.now)).toBe(at);
+    ctx.now = at - 1;
+    releasePings(w, ctx);
+    expect(w.game!.happened).toBeUndefined();
+    ctx.now = at;
+    releasePings(w, ctx);
+    expect(w.game!.happened).toEqual({ boem: at });
+    admin.setEvent(w, "boem", false, null, ctx);
+    expect(w.game!.happened).toEqual({});
+    expect(nextPing(w, ctx.now)).toBe(at + 24 * 60 * MIN);
+    // Een onzinnige tijd of tijdzone breekt niets
+    admin.saveEvent(w, { id: "raar", name: "Raar", time: "99:99", zone: "Nergens/Hier", then: [] }, ctx.now);
+    expect(admin.view(w, ctx).happenings[1]).toMatchObject({ time: "", at: null });
+    admin.saveEvent(w, { id: "raar", name: "Raar", time: "23:00", zone: "Nergens/Hier", then: [] }, ctx.now);
+    expect(() => admin.view(w, ctx)).not.toThrow();
   });
 });

@@ -3,7 +3,7 @@ import { CONDS, type Cond } from "./content";
 import { effectKeys, type Effect, type Item, type Line, type Scan, type Spot, type Task } from "./lines";
 
 type Named = { id: string; name: string }[];
-type Things = { items: Item[]; spots: Pick<Spot, "id" | "name">[]; lines?: Named; teams?: Named };
+type Things = { items: Item[]; spots: Pick<Spot, "id" | "name">[]; lines?: Named; teams?: Named; happenings?: Named };
 const low = (s: string) => s.replace(/^(De|Het|Een) /, (x) => x.toLowerCase());
 const role = (line: Line, id: string) => line.roles.find((r) => r.id === id)?.name || "iemand";
 const spot = (t: Things, id: string) => low(t.spots.find((s) => s.id === id)?.name ?? "een plek");
@@ -29,7 +29,12 @@ export function tellScan(line: Line, s: Scan, t: Things, doer: string): string {
   return `${role(line, s.by || doer)} scant ${what}`;
 }
 
+const eventName = (t: Things, id: string) => `“${t.happenings?.find((x) => x.id === id)?.name || "..."}”`;
 export function tellEffect(line: Line, e: Effect, t: Things): string {
+  const [c] = e.if ?? [];
+  return `${c ? `${c.is === "event" ? "Na" : "Voor"} ${eventName(t, c.arg)}: ` : ""}${plainEffect(line, e, t)}`;
+}
+function plainEffect(line: Line, e: Effect, t: Things): string {
   const who = e.role === "*" ? "Iedereen" : e.role === "me" ? "Wie dit deed" : role(line, e.role);
   switch (e.do) {
     case "start": return `${who} krijgt opdracht ${taskName(line, e.arg)}`;
@@ -39,6 +44,7 @@ export function tellEffect(line: Line, e: Effect, t: Things): string {
     case "note": return `${who} leest: “${e.arg}”`;
     case "chip": return `${who} krijgt een fiche`;
     case "hint": return `${who} krijgt een hint`;
+    case "event": return `Dan gebeurt ${eventName(t, e.arg)}`;
     case "line": return `${who} begint aan de lijn “${t.lines?.find((l) => l.id === e.arg)?.name || "..."}”`;
     case "team": return `${who} hoort nu bij ${t.teams?.find((x) => x.id === e.arg)?.name || "een team"}`;
   }
@@ -102,7 +108,7 @@ export function tellLine(line: Line, t: Things, by: string[] = []): string[] {
 /** Komt na "Alleen als" */
 export function tellCond(c: Cond, t: Things): string {
   const { arg } = CONDS[c.is];
-  const list: Named | undefined = arg === "item" ? t.items : arg === "team" ? t.teams : t.lines;
+  const list: Named | undefined = arg === "item" ? t.items : arg === "team" ? t.teams : arg === "event" ? t.happenings : t.lines;
   const it = `“${list?.find((x) => x.id === c.arg)?.name || "..."}”`;
   switch (c.is) {
     case "item": return `jij ${it} hebt`;
@@ -111,6 +117,8 @@ export function tellCond(c: Cond, t: Things): string {
     case "notTeam": return `jij niet bij ${it} hoort`;
     case "done": return `jij klaar bent met ${it}`;
     case "notDone": return `jij niet klaar bent met ${it}`;
+    case "event": return `${it} al gebeurd is`;
+    case "noEvent": return `${it} nog niet gebeurd is`;
     case "otherItem": return `de ander ${it} heeft`;
     case "otherNoItem": return `de ander ${it} niet heeft`;
     case "otherInTeam": return `de ander bij ${it} hoort`;

@@ -42,15 +42,17 @@ export const CODENAME_LAST = [
 /** Wat je op een locatie kunt doen. Dit lijstje staat vast; de locaties zelf maakt de beheerder. */
 export type OfferGet = "hint" | "item" | "chip" | "picklock" | "disguise" | "note" | "line" | "team" | "peek" | "gamble" | "meet" | "busy" | "lockers" | "book";
 /** Een voorwaarde. Met "other" gaat het over wie je scant, dus dat kan alleen bij een ID-kaart. */
-export type CondKind = "item" | "noItem" | "team" | "notTeam" | "done" | "notDone" | "otherItem" | "otherNoItem" | "otherInTeam" | "sameTeam" | "otherTeam";
+export type CondKind = "item" | "noItem" | "team" | "notTeam" | "done" | "notDone" | "otherItem" | "otherNoItem" | "otherInTeam" | "sameTeam" | "otherTeam" | "event" | "noEvent";
 export interface Cond { is: CondKind; arg: string }
-export const CONDS: Record<CondKind, { label: string; arg: "item" | "team" | "line" | null; other: boolean }> = {
+export const CONDS: Record<CondKind, { label: string; arg: "item" | "team" | "line" | "event" | null; other: boolean }> = {
   item: { label: "jij hebt", arg: "item", other: false },
   noItem: { label: "jij hebt niet", arg: "item", other: false },
   team: { label: "jij hoort bij team", arg: "team", other: false },
   notTeam: { label: "jij hoort niet bij team", arg: "team", other: false },
   done: { label: "jij bent klaar met lijn", arg: "line", other: false },
   notDone: { label: "jij bent niet klaar met lijn", arg: "line", other: false },
+  event: { label: "dit is al gebeurd", arg: "event", other: false },
+  noEvent: { label: "dit is nog niet gebeurd", arg: "event", other: false },
   otherItem: { label: "de ander heeft", arg: "item", other: true },
   otherNoItem: { label: "de ander heeft niet", arg: "item", other: true },
   otherInTeam: { label: "de ander hoort bij team", arg: "team", other: true },
