@@ -227,25 +227,26 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
   for (const o of c.offers) body.push(o.againAt || o.gone
     ? h("p", { class: "small" }, `${o.label}: ${o.againAt ? `kan om ${clock(o.againAt)} weer` : "heb je al gedaan"}.`)
     : button(o.cost > 0 ? `${o.label} (${chips(o.cost)})` : o.label, () => atPlace({ what: "use", offer: o.id })));
-  if (c.elsewhere.length > 0) {
-    const where = h("select", {}, ...c.elsewhere.map((p) => h("option", { value: p.code }, p.name)));
+  const { peek } = c;
+  if (peek && peek.places.length > 0) {
+    const where = h("select", {}, ...peek.places.map((p) => h("option", { value: p.code }, p.name)));
     body.push(h("label", {}, "Vraag wie ergens anders was", where),
-      button("Vraag het (1 fiche)", () => atPlace({ what: "peek", place: where.value }), "quiet"));
+      button(peek.cost > 0 ? `Vraag het (${chips(peek.cost)})` : "Vraag het", () => atPlace({ what: "peek", place: where.value }), "quiet"));
   }
-  if (c.action === "roulette") body.push(c.chipAt
-    ? h("p", { class: "small" }, `Je mag om ${clock(c.chipAt)} weer.`)
+  if (c.gamble) body.push(c.gamble.againAt
+    ? h("p", { class: "small" }, `Je mag om ${clock(c.gamble.againAt)} weer.`)
     : h("div", { class: "answers" },
       button("Pak een gratis fiche", () => atPlace({ what: "collect" })),
       button("Zet 1 fiche op rood", () => atPlace({ what: "bet", color: "rood" }), "quiet"),
       button("Zet 1 fiche op zwart", () => atPlace({ what: "bet", color: "zwart" }), "quiet")));
-  if (c.action === "balcony") body.push(h("ul", {}, ...c.busy.map((b) =>
+  if (c.busy) body.push(h("ul", {}, ...c.busy.map((b) =>
     h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
-  if (c.action === "lockers") body.push(
+  if (c.lockers) body.push(
     button("Bekijk mijn kluisje", () => { card = null; message = null; render(); root.querySelector("#identity")?.scrollIntoView(); }),
     h("h3", {}, "Of breek in bij"),
     c.lockers.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
       : h("div", { class: "answers" }, ...c.lockers.map((p) => button(p.name, () => void call("locker", { code: cardCode, target: p.id }), "quiet"))));
-  if (c.action === "guestbook") {
+  if (c.book) {
     const text = h("textarea", { rows: "4", maxlength: "500", required: true });
     body.push(
       h("form", { submit: (e) => { e.preventDefault(); void call("book", { code: cardCode, text: text.value }); } },

@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { SPOTS } from "../src/game/starters";
+import { EXAMPLES } from "../src/game/starters";
 import { story } from "./fixture";
 
 const LINES = story.lines;
 import { inOrder, roleOf, tellLine } from "../src/game/tell";
 
-const t = { items: story.items, spots: [...SPOTS, ...story.spots] };
+const t = { items: story.items, spots: [...EXAMPLES, ...story.spots] };
 
 test("elke beginlijn is na te vertellen", () => {
   for (const line of LINES) {

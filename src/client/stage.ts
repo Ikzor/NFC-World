@@ -41,9 +41,11 @@ const GROUPS: [string, CardRow["kind"][]][] = [
 ];
 
 async function setUp(v: AdminView) {
+  // Wie al kaartjes heeft, maakt zijn eigen locaties
+  const first = v.cards.length === 0;
   if (!(await act("createSet"))) return;
-  if (!v.cards.some((c) => c.kind === "place" && c.action !== "lockers") && !(await act("addPlaces"))) return;
-  for (const s of state.view!.spots.filter((x) => !x.now && !x.action)) if (!(await act("addProp", { name: s.name.slice(0, 30), spot: s.id }))) return;
+  if (first && !(await act("addPlaces"))) return;
+  for (const s of state.view!.spots.filter((x) => !x.now && !x.gone)) if (!(await act("addProp", { name: s.name.slice(0, 30), spot: s.id }))) return;
   if (!state.view!.game && !(await act("newGame"))) return;
   await act("addTesters", { count: 4 });
 }
