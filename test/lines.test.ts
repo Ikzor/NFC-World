@@ -444,4 +444,73 @@ describe("starts, teams en stories", () => {
     expect(meView(w, p!, ctx).team).toEqual({ name: "R.O.O.D.", text: "Raad van Onhandige Ondercover Diensten." });
     expect(JSON.stringify(meView(w, q!, ctx))).not.toContain("Onhandige");
   });
+
+  /** Opdrachten voor één speler; then verwijst naar elkaar */
+  const loop = (...tasks: Partial<Line["tasks"][number]>[]): Line => {
+    const base = simple("rond");
+    return { ...base, tasks: tasks.map((t) => ({ ...base.tasks[0]!, begin: null, name: `Stap ${t.id}`, ...t })) };
+  };
+  const begin = { role: "a", kind: "start" as const, minutes: 0, spot: "", item: "" };
+  const to = (arg: string) => ({ role: "a", do: "start" as const, arg });
+  const typed = { ask: "typed" as const, right: "ja", tries: 1, options: [] };
+
+  test("fout is terug naar een eerdere opdracht, zo vaak als nodig, en zonder dubbele spullen", () => {
+    const { w, ctx, players: [p], titles, answer, game } = world(1, loop(
+      { id: "hint", begin, gives: "steen", then: { done: [to("vraag"), to("los")] } }, { id: "vraag", ...typed, then: { failed: [to("hint")], done: [to("eind")] } },
+      { id: "los", goal: "read" }, { id: "eind", goal: "read" }));
+    admin.startLine(w, "rond", p!.id, ctx);
+    for (let i = 0; i < 6; i++) {
+      answer(p!, "Stap hint", "o1");
+      expect(titles(p!).sort()).toEqual(["Stap los", "Stap vraag"]);
+      answer(p!, "Stap vraag", "nee");
+      expect(titles(p!).sort()).toEqual(["Stap hint", "Stap los"]);
+    }
+    expect(p!.items).toEqual(["steen"]);
+    expect(game.runs.at(-1)!.quests).toHaveLength(3);
+    answer(p!, "Stap hint", "o1");
+    answer(p!, "Stap vraag", "ja");
+    expect(titles(p!)).toContain("Stap eind");
+  });
+
+  test("weggooien brengt je niet terug bij wat je al had", () => {
+    const { w, ctx, players: [p], open, answer } = world(1, loop({ id: "a", begin, then: { done: [to("b")] } }, { id: "b", then: { failed: [to("a")] } }));
+    admin.startLine(w, "rond", p!.id, ctx);
+    answer(p!, "Stap a", "o1");
+    dropQuest(w, p!, open(p!)[0]!.id, ctx);
+    expect(open(p!)).toEqual([]);
+  });
+
+  test("een kring van alleen lezen stopt meteen, en een van te laat na drie keer", () => {
+    const { w, ctx, players: [p, q], open, later, game } = world(2,
+      loop({ id: "a", begin, goal: "read", then: { done: [{ role: "*", do: "start", arg: "b" }] } }, { id: "b", goal: "read", then: { done: [{ role: "*", do: "start", arg: "a" }] } }),
+      { ...loop({ id: "t", begin, minutes: 5, then: { failed: [to("u")] } }, { id: "u", goal: "read", then: { done: [to("t")] } }), id: "tijd" });
+    admin.startLine(w, "rond", p!.id, ctx);
+    expect(open(p!)).toHaveLength(2);
+    expect(open(q!)).toHaveLength(2);
+    admin.startLine(w, "tijd", p!.id, ctx);
+    let times = 0;
+    for (let i = 0; i < 20; i++) { if (game.runs.at(-1)!.quests.some((x) => x.task === "t" && x.state === "open")) times++; later(6); }
+    expect(times).toBe(3);
+  });
+
+  test("twee wegen naar dezelfde opdracht geven hem nog steeds één keer", () => {
+    const { w, ctx, players: [p], titles, answer } = world(1, loop({ id: "a", begin, then: { done: [to("c")] } }, { id: "b", begin, then: { done: [to("c")] } }, { id: "c" }));
+    admin.startLine(w, "rond", p!.id, ctx);
+    answer(p!, "Stap a", "o1");
+    answer(p!, "Stap c", "o1");
+    answer(p!, "Stap b", "o1");
+    expect(titles(p!)).toEqual([]);
+  });
+
+  test("terug naar iemand scannen: dezelfde ander mag weer", () => {
+    const line = loop({ id: "scan", begin, goal: "scan", scans: [{ id: "s", by: "", what: "any:b" }], then: { done: [to("vraag")] } }, { id: "vraag", ...typed, then: { failed: [to("scan")] } });
+    line.roles.push({ id: "b", name: "Ander", pick: "scan" });
+    const { w, ctx, players: [p, q], titles, answer, meet } = world(2, line);
+    admin.startLine(w, "rond", p!.id, ctx);
+    meet(p!, q!);
+    answer(p!, "Stap vraag", "nee");
+    expect(titles(p!)).toEqual(["Stap scan"]);
+    meet(p!, q!);
+    expect(titles(p!)).toEqual(["Stap vraag"]);
+  });
 });
