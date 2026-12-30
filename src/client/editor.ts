@@ -1,19 +1,21 @@
 // Stories en lijnen lezen en schrijven. Je ziet de kaart zoals een speler hem krijgt, en typt er met Bewerk direct op; eronder staat in gewone zinnen wat er daarna gebeurt.
 import { effectKeys, problemsOf, type Effect, type EffectKind, type Item, type Line, type RolePick, type Task } from "../game/lines";
 import { inOrder, keyLabel, roleOf, tellBegin, tellEffects, tellGoal, tellLine } from "../game/tell";
-import { layersOf, leadsTo, type Story, type Team } from "../game/starts";
+import { eventProblems, layersOf, leadsTo, linksOf, type EventDo, type GameEvent, type Starter, type Story, type Team } from "../game/starts";
 import type { WorldState } from "../game/engine";
 import type { AdminView } from "../game/views";
-import { cancelButton, confirmButton, h, some } from "./dom";
-import { itemPick as anyItem, linePick, newId as id, newLine, newTask, sources, teamPick, tellConds, type Option } from "./pick";
+import { cancelButton, clock, confirmButton, h, some } from "./dom";
+import { eventPick, itemPick as anyItem, linePick, newEvent, newId as id, newLine, newTask, sources, teamPick, tellConds, type Option } from "./pick";
 import { showNewest } from "./play";
-import { currentPlayer, phone, playerPicker, updatePhone } from "./stage";
+import { currentPlayer, eventButton, phone, playerPicker, updatePhone } from "./stage";
 import { act, state } from "./state";
 
 /** De lijn die openstaat. Blijft van ons, ook als het scherm ververst. */
 let draft: Line | null = null;
 /** De story die openstaat, in plaats van een lijn */
 let tale: Story | null = null;
+/** De gebeurtenis die openstaat, in plaats van een lijn */
+let moment: GameEvent | null = null;
 /** Vanuit welke story je naar deze lijn ging */
 let cameFrom: string | null = null;
 /** Waar de lijn begint, zolang je bewerkt */
@@ -44,12 +46,12 @@ const general = h("div", {});
 
 const things = () => state.view!;
 /** Waar deze lijn begint: tijdens het bewerken wat je koos, anders wat er bewaard is */
-function starters(line: Line): { from: string; name: string; line: boolean }[] {
+function starters(line: Line): Starter[] {
   const v = state.view!;
   const by = v.lines.find((l) => l.id === line.id)?.by ?? [];
   if (!editing) return by;
   const names = new Map([...by.map((b): Option => [b.from, b.name]), ...sources(v)]);
-  return [...starts.map((from) => ({ from, name: names.get(from) ?? "", line: false })), ...by.filter((b) => b.line)];
+  return [...starts.map((from) => ({ from, name: names.get(from) ?? "", kind: "place" as const })), ...by.filter((b) => b.kind !== "place")];
 }
 const retell = (line: Line) => tellLine(line, things(), starters(line).map((b) => b.name));
 /** De stories waar deze lijn in zit, of straks in komt */
@@ -71,12 +73,13 @@ function stopEditing() {
 }
 async function save() {
   // Een mislukte poging laat alles staan, met de reden erbij
-  if (await (tale ? act("saveStory", tale, true) : act("saveLine", { line: draft, starts, stories: storiesOf(draft!) }, true))) stopEditing();
+  if (await (moment ? act("saveEvent", moment, true) : tale ? act("saveStory", tale, true) : act("saveLine", { line: draft, starts, stories: storiesOf(draft!) }, true))) stopEditing();
   else if (state.view) refreshText();
   else state.render();
 }
 function cancel() {
-  if (fresh && tale) tale = null;
+  if (fresh && moment) moment = null;
+  else if (fresh && tale) tale = null;
   else if (fresh) {
     draft = null;
     tale = state.view!.stories.find((s) => s.id === cameFrom) ?? null;
@@ -103,11 +106,11 @@ function refreshText() {
   if (itemsOpen) return;
   status.textContent = !editing ? "" : state.error || (dirty ? "Nog niet bewaard" : "");
   status.className = state.error ? "small bad" : "small";
-  if (!draft || tale) return;
+  if (!draft || tale || moment) return;
   const v = state.view!;
-  const problems = problemsOf({ cards: v.cards, spots: v.spots, items: v.items, lines: v.lines, teams: v.teams, game: null } as unknown as WorldState, draft);
+  const problems = problemsOf({ cards: v.cards, spots: v.spots, items: v.items, lines: v.lines, teams: v.teams, happenings: v.happenings, game: null } as unknown as WorldState, draft);
   story.replaceChildren(...retell(draft).map((s) => h("li", {}, s)) as Node[]);
-  const show = (box: Element, task: string | null) => box.replaceChildren(...problems.filter((p) => p.task === task).map((p) => h("p", { class: "todo-line" }, p.text)) as Node[]);
+  const show = (box: Element, task: string | null) => box.replaceChildren(...problems.filter((p) => p.task === task).map((p) => h("p", { class: "todo-line" }, p.text, !!p.times && ` (${p.times} keer)`)) as Node[]);
   show(general, null);
   for (const card of page.querySelectorAll<HTMLElement>("[data-task]")) {
     const task = draft.tasks.find((t) => t.id === card.dataset.task);
@@ -155,7 +158,14 @@ const itemPick = (value: string, set: (v: string) => void, none: string | null) 
 // ---------- één opdracht ----------
 
 const DO: Option[] = [["start", "krijgt opdracht"], ["note", "krijgt een briefje"], ["give", "krijgt spullen"], ["take", "raakt spullen kwijt"],
-  ["chip", "krijgt een fiche"], ["hint", "krijgt een hint"], ["line", "begint aan een lijn"], ["team", "komt bij een team"], ["close", "hoeft niet meer"]];
+  ["chip", "krijgt een fiche"], ["hint", "krijgt een hint"], ["line", "begint aan een lijn"], ["team", "komt bij een team"], ["event", "zet in gang"], ["close", "hoeft niet meer"]];
+
+/** Wat iemand krijgt of kwijtraakt; hetzelfde bij een opdracht en bij een gebeurtenis */
+const argField = (e: { do: EffectKind; arg: string }, stories: string[] = [], not = "") =>
+  e.do === "give" || e.do === "take" ? itemPick(e.arg, (v) => { e.arg = v; }, null)
+    : e.do === "line" ? linePick(e.arg, (v) => { e.arg = v; }, () => touch(true), stories, not)
+    : e.do === "team" ? teamPick(e.arg, (v) => { e.arg = v; }, () => touch(true))
+    : e.do === "note" ? field(e.arg, (v) => { e.arg = v; }, { placeholder: "Wat staat er in", maxlength: "400", class: "wide-field", "aria-label": "Briefje" }) : false;
 
 function effectRow(line: Line, task: Task, key: string, e: Effect): HTMLElement {
   const list = task.then[key]!;
@@ -166,13 +176,16 @@ function effectRow(line: Line, task: Task, key: string, e: Effect): HTMLElement 
     line.tasks.push(next);
     e.arg = openTask = next.id;
   }, "Welke opdracht")
-    : e.do === "give" || e.do === "take" ? itemPick(e.arg, (v) => { e.arg = v; }, null)
-    : e.do === "line" ? linePick(e.arg, (v) => { e.arg = v; }, () => touch(true), storiesOf(line), line.id)
-    : e.do === "team" ? teamPick(e.arg, (v) => { e.arg = v; }, () => touch(true))
-    : e.do === "note" ? field(e.arg, (v) => { e.arg = v; }, { placeholder: "Wat staat er op het briefje", maxlength: "400", class: "wide-field", "aria-label": "Briefje" }) : false;
+    : e.do === "event" ? eventPick(e.arg, (v) => { e.arg = v; }, () => touch(true)) : argField(e, storiesOf(line), line.id);
+  const c = e.if?.[0];
+  const { happenings } = state.view!;
   return h("div", { class: "effect" },
     pick(e.role, [...roleOptions(line), ["me", "Wie dit deed"], ["*", "Iedereen"]], (v) => { e.role = v; }, "Wie"),
     pick(e.do, DO, (v) => { e.do = v as EffectKind; e.arg = ""; }, "Wat"), arg,
+    (happenings.length > 0 || !!c) && pick(c ? `${c.is}:${c.arg}` : "", [["", "altijd"], ...happenings.flatMap((x): Option[] => [[`event:${x.id}`, `na “${x.name}”`], [`noEvent:${x.id}`, `voor “${x.name}”`]])], (v) => {
+      if (v) e.if = [{ is: v.slice(0, v.indexOf(":")) as "event", arg: v.slice(v.indexOf(":") + 1) }];
+      else delete e.if;
+    }, "Voor of na een gebeurtenis"),
     h("button", { type: "button", class: "remove", "aria-label": "Haal weg", click: () => { list.splice(list.indexOf(e), 1); touch(true); } }, "×"));
 }
 
@@ -307,7 +320,7 @@ function startRow(v: AdminView, line: Line): HTMLElement {
   const more = h("select", { class: "chip", "aria-label": "Laat de lijn ergens beginnen", change: () => { starts.push(more.value); touch(true); } },
     h("option", { value: "" }, "+ start"), ...sources(v).filter(([from]) => !starts.includes(from)).map(([from, name]) => h("option", { value: from }, name)));
   const chip = (b: (typeof by)[number]) => {
-    if (b.line) return editing ? h("span", { class: "chip" }, b.name) : button(b.name, () => open(v.lines.find((l) => l.id === b.from)!), "chip");
+    if (b.kind !== "place") return editing ? h("span", { class: "chip" }, b.name) : button(b.name, () => (b.kind === "line" ? open(v.lines.find((l) => l.id === b.from)!) : openEvent(v.happenings.find((x) => x.id === b.from)!)), "chip");
     return h("span", { class: "chip" }, b.name, editing && h("button", { type: "button", class: "remove", "aria-label": `Niet meer bij ${b.name}`, click: () => { starts = starts.filter((s) => s !== b.from); touch(true); } }, "×"));
   };
   return h("div", { class: "starters" }, h("span", {}, "Wordt gestart door:"), ...by.map(chip), by.length === 0 && !editing && h("span", { class: "small" }, "nog niets"), editing && more);
@@ -317,6 +330,64 @@ function startRow(v: AdminView, line: Line): HTMLElement {
 function startConds(v: AdminView, line: Line): string[] {
   const all = [...Object.values(v.fixed).flat(), ...v.cards.flatMap((c) => c.offers ?? []), ...v.spots.flatMap((s) => s.starts ?? [])];
   return [...new Set(all.filter((o) => o.get === "line" && o.arg === line.id).map((o) => tellConds(v, o.if)).filter(Boolean))];
+}
+
+/** Hoeveel er nog ingevuld moet worden */
+const countOf = (l: AdminView["lines"][number]) => l.problems.reduce((n, p) => n + (p.times ?? 1), 0);
+const todoMark = (n: number) => h("b", { class: "todo-mark", title: `Nog ${n} in te vullen`, "aria-label": `Nog ${n} in te vullen` }, `! ${n}`);
+
+// ---------- één gebeurtenis ----------
+
+const whoName = (v: AdminView, who: string) => (who === "*" ? "Iedereen" : who === "me" ? "Wie hem aanzet" : `Team ${v.teams.find((t) => `team:${t.id}` === who)?.name ?? "..."}`);
+const EVENT_ROWS: [EventDo, string][] = [["note", "krijgt een bericht"], ["line", "begint aan een lijn"], ["give", "krijgt spullen"], ["take", "raakt spullen kwijt"], ["team", "komt bij een team"], ["chip", "krijgt een fiche"], ["hint", "krijgt een hint"]];
+
+function eventPage(v: AdminView, e: GameEvent): (Node | false)[] {
+  if (editing) {
+    const time = h("input", { type: "time", value: e.time, "aria-label": "Tijd", input: () => { e.time = time.value; e.zone = Intl.DateTimeFormat().resolvedOptions().timeZone; touch(); } });
+    const row = (x: GameEvent["then"][number]) => h("div", { class: "effect" },
+      pick(x.who, [["*", "Iedereen"], ...v.teams.map((t): Option => [`team:${t.id}`, `Team ${t.name}`]), ["me", "Wie hem aanzet"]], (w) => { x.who = w; }, "Wie"),
+      pick(x.do, EVENT_ROWS, (d) => { x.do = d as EventDo; x.arg = ""; }, "Wat"), argField(x),
+      h("button", { type: "button", class: "remove", "aria-label": "Haal weg", click: () => { e.then.splice(e.then.indexOf(x), 1); touch(true); } }, "×"));
+    return [
+      h("div", { class: "edit-bar" }, button("Bewaar", () => void save(), ""), cancelButton(() => dirty, cancel), status),
+      h("div", { class: "line-head" }, field(e.name, (x) => { e.name = x; }, { placeholder: "Bijv. De bom ontploft", maxlength: "60", class: "title-field", "aria-label": "Naam van de gebeurtenis" })),
+      h("div", { class: "effect" }, h("span", {}, "Gebeurt vanzelf om"), time, h("span", { class: "small" }, "Leeg is niet vanzelf.")),
+      h("h3", {}, "Wat gebeurt er meteen?"),
+      ...e.then.map(row),
+      e.then.length < 12 && h("div", {}, button("Voeg iets toe", () => { e.then.push({ who: "*", do: "note", arg: "" }); touch(true); }, "quiet")),
+    ];
+  }
+  const now = v.happenings.find((x) => x.id === e.id)!;
+  const { by, lines, places } = linksOf(v, e.id);
+  const chips = (list: { id: string }[]) => list.map(({ id: x }) => { const l = v.lines.find((y) => y.id === x)!; return button(l.name || "Zonder naam", () => open(l), "chip"); });
+  const tell = (x: GameEvent["then"][number]) => `${whoName(v, x.who)} ${EVENT_ROWS.find(([d]) => d === x.do)![1]}`
+    + (x.do === "note" ? `: “${x.arg}”` : x.arg ? `: ${[...v.items, ...v.lines, ...v.teams].find((y) => y.id === x.arg)?.name ?? "..."}.` : ".");
+  return [
+    h("div", { class: "line-head" }, h("h2", {}, e.name), button("Bewerk", () => { editing = true; dirty = false; state.error = ""; drawn = ""; state.render(); }, "")),
+    h("p", {}, now.happenedAt ? `Gebeurd om ${clock(now.happenedAt)}.` : "Nog niet gebeurd."),
+    ...eventProblems(v, e).map((p) => h("p", { class: "todo-line" }, p)),
+    h("h3", {}, "Wat zet hem aan?"),
+    h("div", { class: "starters" }, h("span", { class: "chip" }, "Regie"), !!e.time && h("span", { class: "chip" }, e.time), ...chips(by)),
+    h("h3", {}, "Wat gebeurt er meteen?"),
+    ...(e.then.length > 0 ? e.then.map((x) => h("p", {}, tell(x))) : [h("p", {}, "Niets. Het gaat stil.")]),
+    h("h3", {}, "Wat is er daarna anders?"),
+    lines.length + places.length > 0 ? h("div", { class: "starters" }, ...chips(lines), ...places.map((p) => h("span", { class: "chip" }, p.name)))
+      : h("p", {}, "Nog niets. Kies hem als voorwaarde bij een locatie of een opdracht."),
+    h("div", { class: "buttons" }, !!v.game && eventButton(now, "quiet"),
+      confirmButton("Verwijder", "Zeker weten?", () => void act("deleteEvent", { id: e.id }), "quiet")),
+  ];
+}
+function openEvent(e: GameEvent, isNew = false) {
+  if (!mayLeave()) return;
+  itemsOpen = false;
+  tale = null;
+  moment = structuredClone(e);
+  editing = fresh = isNew;
+  dirty = false;
+  state.error = "";
+  drawn = "";
+  state.render();
+  scrollTo({ top: 0 });
 }
 
 // ---------- één story ----------
@@ -350,7 +421,7 @@ function storyPage(v: AdminView, s: Story): (Node | false)[] {
       h("span", { class: "small" }, by.length > 0 ? `Start: ${by.join(", ")}` : "Nog geen start"),
       h("strong", {}, l.name || "Zonder naam"),
       h("ul", {}, ...inOrder(l).map((t) => h("li", {}, t.name || "Zonder naam"))),
-      l.problems.length > 0 && h("span", { class: "todo-line off-line" }, "Nog niet af"), !l.on && h("span", { class: "small" }, "Doet niet mee"),
+      l.problems.length > 0 && todoMark(countOf(l)), !l.on && h("span", { class: "small" }, "Doet niet mee"),
       badge && h("span", { class: "badge" }, badge));
   };
   const layers = layersOf(v, s.lines.filter(line));
@@ -365,6 +436,7 @@ function storyPage(v: AdminView, s: Story): (Node | false)[] {
 function openStory(s: Story, isNew = false) {
   if (!mayLeave()) return;
   itemsOpen = false;
+  moment = null;
   tale = structuredClone(s);
   editing = fresh = isNew;
   dirty = false;
@@ -377,6 +449,10 @@ function openStory(s: Story, isNew = false) {
 function drawPage() {
   const v = state.view!;
   if (itemsOpen) return page.replaceChildren(...itemsPage(v) as Node[]);
+  if (moment) {
+    page.replaceChildren(...some<Node>(...eventPage(v, moment)));
+    return refreshText();
+  }
   if (tale) {
     page.replaceChildren(...some<Node>(...storyPage(v, tale)));
     return refreshText();
@@ -392,7 +468,7 @@ function drawPage() {
   if (!editing) page.replaceChildren(...some<Node>(
     back && h("div", {}, button(`‹ ${back.name}`, () => openStory(back))),
     h("div", { class: "line-head" }, h("h2", {}, line.name || "Zonder naam"),
-      button("Bewerk", () => { starts = starters(line).filter((b) => !b.line).map((b) => b.from); editing = true; dirty = false; state.error = ""; drawn = ""; state.render(); }, "")),
+      button("Bewerk", () => { starts = starters(line).filter((b) => b.kind === "place").map((b) => b.from); editing = true; dirty = false; state.error = ""; drawn = ""; state.render(); }, "")),
     startRow(v, line),
     h("p", { class: "small" }, [...startConds(v, line), line.on ? "" : "Deze lijn doet nu niet mee.", line.repeat ? "Meer spelers kunnen hem doen." : "Hij komt één keer per avond."].filter(Boolean).join(" ")),
     h("div", { class: "roles" }, ...line.roles.map((r, i) => h("div", { class: color(line, r.id) }, h("strong", {}, r.name),
@@ -424,7 +500,7 @@ function drawPage() {
 function open(line: Line, isNew = false) {
   if (!mayLeave()) return;
   itemsOpen = false;
-  tale = null;
+  tale = moment = null;
   starts = [];
   openTask = isNew && line.tasks.length === 1 ? line.tasks[0]!.id : null;
   draft = structuredClone(line);
@@ -463,7 +539,7 @@ function loadFile() {
     let file: unknown = null;
     try { file = JSON.parse(await input.files![0]!.text()); } catch { /* de server zegt wat er mis is */ }
     // Wat openstaat kan net vervangen zijn
-    if (await act("importLines", { file }, true)) { draft = tale = null; editing = dirty = fresh = false; drawn = ""; }
+    if (await act("importLines", { file }, true)) { draft = tale = moment = null; editing = dirty = fresh = false; drawn = ""; }
     state.render();
   } });
   if (mayLeave()) input.click();
@@ -479,15 +555,16 @@ function saveFile(v: AdminView) {
   const starts = [...Object.entries(v.fixed), ...v.cards.map((c) => [spotOf(c.code), c.offers ?? []] as const), ...v.spots.map((s) => [s.id, s.starts ?? []] as const)]
     .flatMap(([from, offers]) => offers.filter((o) => o.get === "line").map((offer) => ({ from, offer })));
   const spots = v.spots.filter((s) => s.used.length > 0).map((s) => ({ id: s.id, name: s.name, was: s.was }));
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ items: v.items, teams: v.teams, spots, lines, starts, stories: v.stories }, null, 1)], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ items: v.items, teams: v.teams, spots, lines, starts, stories: v.stories, happenings: v.happenings.map(({ at: _, happenedAt: __, ...e }) => e) }, null, 1)], { type: "application/json" }));
   h("a", { href: url, download: "lijnen.json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function drawList(v: AdminView) {
-  const row = (l: AdminView["lines"][number], from: string | null = null) => h("button", { type: "button", class: `line-row ${l.on ? "" : "off"}`, "aria-pressed": draft?.id === l.id && !itemsOpen && !tale && (from === null || cameFrom === from || !v.stories.some((s) => s.id === cameFrom && s.lines.includes(l.id))) ? "true" : "false",
+  const row = (l: AdminView["lines"][number], from: string | null = null) => h("button", { type: "button", class: `line-row counted ${l.on ? "" : "off"}`, "aria-pressed": draft?.id === l.id && !itemsOpen && !tale && !moment && (from === null || cameFrom === from || !v.stories.some((s) => s.id === cameFrom && s.lines.includes(l.id))) ? "true" : "false",
     click: () => { if (mayLeave()) { cameFrom = from; open(l); } } }, h("strong", {}, l.name || "Zonder naam"),
-    h("span", {}, l.problems.length > 0 ? "nog niet af" : l.on ? `vanaf ${l.players} ${l.players === 1 ? "speler" : "spelers"}` : "doet niet mee"));
+    l.problems.length > 0 && todoMark(countOf(l)),
+    h("span", {}, l.on ? `vanaf ${l.players} ${l.players === 1 ? "speler" : "spelers"}` : "doet niet mee"));
   const story = (s: Story) => h("section", { class: "group" },
     h("button", { type: "button", class: "line-row story", "aria-pressed": tale?.id === s.id && !itemsOpen ? "true" : "false", click: () => openStory(s) }, h("strong", {}, s.name)),
     ...s.lines.flatMap((x) => v.lines.find((l) => l.id === x) ?? []).map((l) => row(l, s.id)));
@@ -497,10 +574,14 @@ function drawList(v: AdminView) {
     button("Nieuwe story", () => openStory({ id: id("v"), name: "", lines: [] }, true), "quiet"),
     ...v.stories.map(story),
     loose.length > 0 && h("section", { class: "group" }, v.stories.length > 0 && h("h3", {}, "Zonder story"), ...loose.map((l) => row(l))),
+    h("section", { class: "group" }, h("h3", {}, "Gebeurtenissen"), ...v.happenings.map((e) => h("button", {
+      type: "button", class: "line-row counted", "aria-pressed": moment?.id === e.id && !itemsOpen ? "true" : "false", click: () => openEvent(e),
+    }, h("strong", {}, e.name), eventProblems(v, e).length > 0 && todoMark(eventProblems(v, e).length), h("span", {}, e.happenedAt ? "gebeurd" : e.time ? `om ${e.time}` : "nog niet gebeurd"))),
+      button("Nieuwe gebeurtenis", () => openEvent(newEvent(), true))),
     h("button", { type: "button", class: "line-row", "aria-pressed": itemsOpen ? "true" : "false", click: () => {
       if (!mayLeave()) return;
       if (fresh) draft = null;
-      tale = null;
+      tale = moment = null;
       editing = dirty = fresh = false;
       itemsOpen = true;
       drawn = "";
@@ -516,7 +597,11 @@ export function linesTab(v: AdminView): HTMLElement {
     draft = now ? bareLine(now) : null;
   }
   if (tale && !editing) tale = structuredClone(v.stories.find((s) => s.id === tale!.id) ?? null);
-  if (!draft && !tale && !itemsOpen) {
+  if (moment && !editing) {
+    const now = v.happenings.find((e) => e.id === moment!.id);
+    moment = now ? structuredClone(now) : null;
+  }
+  if (!draft && !tale && !moment && !itemsOpen) {
     if (v.stories[0]) tale = structuredClone(v.stories[0]);
     else if (v.lines[0]) draft = bareLine(v.lines[0]);
   }
@@ -529,7 +614,7 @@ export function linesTab(v: AdminView): HTMLElement {
   } else phoneBox.replaceChildren(h("section", { class: "panel" }, h("p", {}, "Wil je opdrachten uitproberen? Zet bij Regie eerst een spel klaar.")) as Node);
   // De velden alleen opnieuw tekenen als er iets anders openstaat
   const now = JSON.stringify([draft?.id, editing || draft?.rev, itemsOpen, currentPlayer(), players.map((p) => p.name), v.spots.map((s) => s.name), v.items.length,
-    itemsOpen && [v.items, v.teams], editing ? tale?.id : [tale, v.stories, v.lines.map((l) => [l.id, l.rev, l.by]), v.fixed, v.cards.map((c) => c.offers), tale && players.map((p) => [p.finished, p.began])]]);
+    itemsOpen && [v.items, v.teams], editing ? [tale?.id, moment?.id] : [tale, moment, v.happenings, v.stories, v.lines.map((l) => [l.id, l.rev, l.by]), v.fixed, v.cards.map((c) => c.offers), tale && players.map((p) => [p.finished, p.began])]]);
   if (now !== drawn) { drawn = now; drawPage(); }
   else refreshText();
   return layout;

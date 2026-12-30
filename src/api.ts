@@ -83,13 +83,16 @@ export function adminAction(action: string, b: Body, w: WorldState, ctx: Ctx): A
       break;
     }
     case "deleteLine": admin.deleteLine(w, str(b, "id")); break;
-    case "importLines": admin.importLines(w, b.file); break;
+    case "importLines": admin.importLines(w, b.file, ctx.now); break;
     case "saveItem": admin.saveItem(w, b); break;
     case "deleteItem": admin.deleteItem(w, str(b, "id")); break;
     case "saveStarts": admin.saveStarts(w, str(b, "from"), b.offers); break;
     case "saveTeam": admin.saveTeam(w, b); break;
     case "deleteTeam": admin.deleteTeam(w, str(b, "id")); break;
     case "setTeam": admin.setTeam(w, str(b, "player"), b.team === null ? null : str(b, "team")); break;
+    case "saveEvent": admin.saveEvent(w, b, ctx.now); break;
+    case "deleteEvent": admin.deleteEvent(w, str(b, "id")); break;
+    case "setEvent": admin.setEvent(w, str(b, "id"), b.on === true, typeof b.player === "string" ? b.player : null, ctx); break;
     case "saveStory": admin.saveStory(w, b); break;
     case "deleteStory": admin.deleteStory(w, str(b, "id")); break;
     case "setSpot": admin.setSpot(w, str(b, "id"), b.card === null ? null : str(b, "card")); break;

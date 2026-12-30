@@ -1,6 +1,6 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
 import type { Offer, TextKey } from "./content";
-import type { FixedId, Story, Team } from "./starts";
+import type { FixedId, GameEvent, Starter, Story, Team } from "./starts";
 import type { Item, Line, Problem, QuestState, Spot } from "./lines";
 import type { CardKind, PingKind, SecretContent } from "./engine";
 
@@ -114,9 +114,11 @@ export interface AdminView {
   spots: (Spot & { now: string | null; used: { line: string; name: string; count: number }[] })[];
   teams: Team[];
   stories: Story[];
+  /** at: wanneer hij vanzelf komt */
+  happenings: (GameEvent & { happenedAt: number | null; at: number | null })[];
   fixed: Record<FixedId, Offer[]>;
   /** by: wat deze lijn start */
-  lines: (Line & { by: { from: string; name: string; line: boolean }[]; problems: Problem[]; players: number; played: number })[];
+  lines: (Line & { by: Starter[]; problems: Problem[]; players: number; played: number })[];
   /** Lopende lijnen eerst, dan de laatst afgelopen */
   runs: {
     id: string; name: string; startedAt: number; test: boolean; running: boolean;

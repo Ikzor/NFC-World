@@ -6,7 +6,7 @@ import {
 import {
   addStarters, arrive, cardBusy, closeAt, forgetSpot, freePlaces, freeStarts, itemOf, joinTeam, keepSpot, linesAdmin, linesView, newSpot, nextLineTime, questsOf, stopRuns, takeLine, tick, type Item, type Line, type Run, type Spot,
 } from "./lines";
-import { allHold, condProblem, FIXED, handOver, startsAt, type FixedId, type Story, type Team } from "./starts";
+import { allHold, condProblem, FIXED, handOver, startsAt, type FixedId, type GameEvent, type Story, type Team } from "./starts";
 import { EXAMPLES } from "./starters";
 import type { AdminView, CardView, MeView } from "./views";
 
@@ -121,6 +121,11 @@ export interface Game {
   players: Player[];
   /** Wanneer iedereen weer een nieuwe lijn krijgt; null is uit */
   nextRound: number | null;
+  startedAt?: number;
+  /** Gebeurtenissen die al gebeurd zijn, en wanneer */
+  happened?: Record<string, number>;
+  /** Gebeurtenissen die in Regie zijn teruggezet, en wanneer */
+  undone?: Record<string, number>;
   /** Lijnen die al gespeeld zijn, en hoe vaak */
   played: Record<string, number>;
   /** "lijn@versie" -> de lijn zoals die was toen hij begon, zodat aanpassen een lopend spel niet breekt */
@@ -175,6 +180,7 @@ export interface WorldState {
   spots?: Spot[];
   teams?: Team[];
   stories?: Story[];
+  happenings?: GameEvent[];
   /** Lijnen die beginnen bij binnenkomst, op vaste tijden of met een ID-kaart */
   fixed?: Record<FixedId, Offer[]>;
   /** Om de zoveel minuten krijgt iedereen een nieuwe lijn; 0 is uit */
@@ -213,7 +219,7 @@ export function upgrade(w: WorldState, ctx: Ctx): WorldState {
 
 export const EVERY = 30;
 const freshGame = (w: WorldState, ctx: Ctx): Game => ({
-  id: randomCode(8, ctx), talk: false, players: [], nextRound: (w.every ?? EVERY) > 0 ? ctx.now + (w.every ?? EVERY) * MINUTE : null,
+  id: randomCode(8, ctx), startedAt: ctx.now, talk: false, players: [], nextRound: (w.every ?? EVERY) > 0 ? ctx.now + (w.every ?? EVERY) * MINUTE : null,
   played: {}, scripts: {}, runs: [], vaultQuestions: {}, owners: {}, visits: [], meets: [], pings: [], push: {},
 });
 
@@ -453,7 +459,7 @@ export function nextPing(w: WorldState, now: number): number | null {
   const pings = w.game?.pings ?? [];
   if (pings.some((p) => p.queue.length > 0)) return now;
   const times = pings.filter((p) => !p.sent).map((p) => p.at);
-  const line = w.game && nextLineTime(w.game, now);
+  const line = w.game && nextLineTime(w, w.game, now);
   if (typeof line === "number") times.push(line);
   return times.length > 0 ? Math.max(now, Math.min(...times)) : null;
 }
@@ -719,7 +725,7 @@ export function writeInBook(w: WorldState, player: Player, code: string, raw: st
 }
 
 /** Wat er nog mist aan een knop; spelers zien hem dan niet */
-export function offerProblem(w: Pick<WorldState, "items" | "lines" | "teams">, o: Offer): string | null {
+export function offerProblem(w: Pick<WorldState, "items" | "lines" | "teams" | "happenings">, o: Offer): string | null {
   for (const c of o.if ?? []) {
     const problem = condProblem(w, c);
     if (problem) return problem;

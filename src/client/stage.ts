@@ -36,6 +36,15 @@ export function playerPicker(v: AdminView): Node {
   return pick;
 }
 
+/** Laat een gebeurtenis gebeuren, of zet hem terug */
+export const eventButton = (e: AdminView["happenings"][number], cls: string) => {
+  const set = (on: boolean) => void act("setEvent", { id: e.id, on, player: current });
+  const b = e.happenedAt ? h("button", { type: "button", class: cls, title: "Zet terug", click: () => set(false) }, cls === "tile" ? e.name : "Zet terug op nog niet gebeurd")
+    : confirmButton(cls === "tile" ? e.name : "Laat het nu gebeuren", "Nu laten gebeuren?", () => set(true), cls);
+  if (cls === "tile") b.setAttribute("aria-pressed", e.happenedAt ? "true" : "false");
+  return b;
+};
+
 const GROUPS: [string, CardRow["kind"][]][] = [
   ["Locaties", ["place"]], ["Voorwerpen", ["prop"]], ["ID-kaarten", ["pass"]], ["Geheime kaarten", ["secret"]], ["Deur", ["game", "door"]],
 ];
@@ -68,7 +77,9 @@ function cardsColumn(v: AdminView): HTMLElement[] {
   const teams = !!me && v.teams.length > 0 && h("section", { class: "group item" }, h("h3", {}, `Team van ${me.name}`),
     h("div", { class: "tiles" }, ...v.teams.map((t) => h("button", { type: "button", class: "tile", "aria-pressed": me.team === t.id ? "true" : "false",
       click: () => void act("setTeam", { player: me.id, team: me.team === t.id ? null : t.id }) }, t.name))));
-  return some<HTMLElement>(h("h2", {}, "Klik om te scannen"), ...groups, teams, items);
+  const events = v.happenings.length > 0 && h("section", { class: "group item" }, h("h3", {}, "Gebeurtenissen"),
+    h("div", { class: "tiles" }, ...v.happenings.map((e) => eventButton(e, "tile"))));
+  return some<HTMLElement>(h("h2", {}, "Klik om te scannen"), ...groups, events, teams, items);
 }
 
 function sideColumn(v: AdminView): HTMLElement[] {

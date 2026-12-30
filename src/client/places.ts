@@ -242,7 +242,7 @@ export function placesTab(v: AdminView): HTMLElement {
     phoneBox.children[1]!.replaceChildren(playerPicker(v));
   } else phoneBox.replaceChildren(h("section", { class: "panel" }, h("p", {}, "Wil je het uitproberen? Zet bij Regie eerst een spel klaar.")) as Node);
   // Tijdens het bewerken blijven de velden staan
-  const now = draft ? `bewerk ${draft.code}` : JSON.stringify([chosen, places, v.spots, v.lines.map((l) => [l.id, l.rev]), v.items, v.teams, v.fixed, v.cards.map((c) => c.offers), currentPlayer()]);
+  const now = draft ? `bewerk ${draft.code}` : JSON.stringify([chosen, places, v.spots, v.lines.map((l) => [l.id, l.rev]), v.items, v.teams, v.happenings, v.fixed, v.cards.map((c) => c.offers), currentPlayer()]);
   if (now !== drawn) { drawn = now; drawPage(); }
   return layout;
 }

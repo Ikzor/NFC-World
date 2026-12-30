@@ -2,7 +2,7 @@
 import { CONDS, type Cond, type CondKind } from "../game/content";
 import { tellCond } from "../game/tell";
 import type { Item, Line, Task } from "../game/lines";
-import { FIXED, FIXED_IDS, type Team } from "../game/starts";
+import { FIXED, FIXED_IDS, type GameEvent, type Team } from "../game/starts";
 import type { AdminView } from "../game/views";
 import { h, some } from "./dom";
 import { act, cardName, state } from "./state";
@@ -64,6 +64,15 @@ export const teamPick = (value: string, set: (v: string) => void, after: () => v
     return (await act("saveTeam", team, true)) ? team.id : null;
   },
 });
+/** Een nieuwe gebeurtenis gebeurt eerst alleen met de knop in Regie */
+export const eventPick = (value: string, set: (v: string) => void, after: () => void) => namedPick({
+  label: "Gebeurtenis", value, options: options(state.view!.happenings), fresh: "Nieuwe gebeurtenis...", set, after,
+  make: async (name) => {
+    const event = newEvent(name);
+    return (await act("saveEvent", event, true)) ? event.id : null;
+  },
+});
+export const newEvent = (name = ""): GameEvent => ({ id: newId("g"), name, time: "", zone: "", since: 0, then: [] });
 /** Een nieuwe lijn is hier alleen een naam; schrijven kan daarna. stories: waar hij bij hoort. */
 export const linePick = (value: string, set: (v: string) => void, after: () => void, stories: string[] = [], not = "") => namedPick({
   label: "Welke lijn", value, options: options(state.view!.lines.filter((l) => l.id !== not)), fresh: "Nieuwe lijn...", set, after,
@@ -101,7 +110,7 @@ export function condRows(list: Cond[], other: boolean, set: (list: Cond[]) => vo
       after();
     } }, ...kinds.map((k) => h("option", { value: k, selected: k === c.is }, CONDS[k].label)));
     return h("div", { class: "effect" }, h("span", {}, i === 0 ? "Alleen als" : "en"), el,
-      arg === "item" && itemPick(c.arg, setArg, null, after), arg === "team" && teamPick(c.arg, setArg, after), arg === "line" && linePick(c.arg, setArg, after),
+      arg === "item" && itemPick(c.arg, setArg, null, after), arg === "team" && teamPick(c.arg, setArg, after), arg === "line" && linePick(c.arg, setArg, after), arg === "event" && eventPick(c.arg, setArg, after),
       h("button", { type: "button", class: "remove", "aria-label": "Haal weg", click: () => { set(list.filter((x) => x !== c)); after(); } }, "×"));
   };
   return h("div", { class: "conds" }, ...some<HTMLElement>(...list.map(row),
