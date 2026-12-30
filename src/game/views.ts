@@ -1,5 +1,6 @@
 // Wat de server naar de telefoon stuurt. Bevat alleen wat die speler mag weten.
 import type { Offer, TextKey } from "./content";
+import type { FixedId, Story, Team } from "./starts";
 import type { Item, Line, Problem, QuestState, Spot } from "./lines";
 import type { CardKind, PingKind, SecretContent } from "./engine";
 
@@ -39,6 +40,7 @@ export interface MeView {
   /** Meldingen staan aan, op welke telefoon of in welke browser dan ook */
   reachable: boolean;
   codename: string;
+  team: string | null;
   cover: { label: string; value: string }[];
   hasPass: boolean;
   picklocks: number;
@@ -110,7 +112,11 @@ export interface AdminView {
   items: Item[];
   /** now: het kaartje dat er nu bij hoort. used: in welke lijnen, en in hoeveel opdrachten. */
   spots: (Spot & { now: string | null; used: { line: string; name: string; count: number }[] })[];
-  lines: (Line & { problems: Problem[]; players: number; played: number })[];
+  teams: Team[];
+  stories: Story[];
+  fixed: Record<FixedId, Offer[]>;
+  /** by: wat deze lijn start */
+  lines: (Line & { by: { from: string; name: string; line: boolean }[]; problems: Problem[]; players: number; played: number })[];
   /** Lopende lijnen eerst, dan de laatst afgelopen */
   runs: {
     id: string; name: string; startedAt: number; test: boolean; running: boolean;
@@ -127,7 +133,7 @@ export interface AdminView {
     pings: { id: string; kind: PingKind; repeat: { minutes: number; left: number } | null; at: number; text: string; sent: boolean; reached: number; failed: number; waiting: number }[];
     players: {
       id: string; name: string; present: boolean; recovery: string;
-      reachable: boolean; hasPass: boolean; test: boolean; codename: string; items: string[]; open: number;
+      reachable: boolean; hasPass: boolean; test: boolean; codename: string; items: string[]; open: number; team: string | null; finished: string[]; began: string[];
     }[];
   };
 }

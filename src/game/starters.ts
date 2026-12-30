@@ -27,7 +27,7 @@ export const EXAMPLES: { id: string; /** Zo heette deze soort tot 0.20 */ was: s
 ];
 
 export const LINES: Line[] = [{
-  id: "toost", rev: 1, name: "De toost", on: true, repeat: true, start: "join", spot: "",
+  id: "toost", rev: 1, name: "De toost", on: true, repeat: true,
   roles: [{ id: "gast", name: "Nieuwe gast", pick: "random" }, { id: "ander", name: "Drinkmaatje", pick: "scan" }],
   tasks: [{
     id: "TOO-1", name: "Breng een toost uit", text: "Proost met iemand. Scan daarna de ID-kaart van die persoon.",

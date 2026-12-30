@@ -65,7 +65,10 @@ function cardsColumn(v: AdminView): HTMLElement[] {
       return h("button", { type: "button", class: "tile", "aria-pressed": has ? "true" : "false", title: has ? "Pak af" : "Geef",
         click: () => void act("setItem", { player: me.id, item: i.id, on: !has }) }, `${i.name}${i.hidden ? " (geheim)" : ""}`);
     })));
-  return some<HTMLElement>(h("h2", {}, "Klik om te scannen"), ...groups, items);
+  const teams = !!me && v.teams.length > 0 && h("section", { class: "group item" }, h("h3", {}, `Team van ${me.name}`),
+    h("div", { class: "tiles" }, ...v.teams.map((t) => h("button", { type: "button", class: "tile", "aria-pressed": me.team === t.id ? "true" : "false",
+      click: () => void act("setTeam", { player: me.id, team: me.team === t.id ? null : t.id }) }, t.name))));
+  return some<HTMLElement>(h("h2", {}, "Klik om te scannen"), ...groups, teams, items);
 }
 
 function sideColumn(v: AdminView): HTMLElement[] {

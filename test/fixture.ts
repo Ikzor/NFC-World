@@ -8,7 +8,8 @@ const task = (id: string, rest: Partial<Task>): Task => ({
   id, name: `Opdracht ${id}`, text: `Tekst ${id}.`, begin: null, gives: "", goal: "read", scans: [], needs: [], ask: "choice", question: "", options: [], right: "",
   minutes: null, tries: null, clock: false, then: {}, ...rest,
 });
-const line = (id: string, start: Line["start"], roles: Line["roles"], tasks: Task[], spot = ""): Line =>
+/** Nog in de vorm van 0.21, met de start in de lijn: zulke bestanden moeten blijven werken */
+const line = (id: string, start: string, roles: Line["roles"], tasks: Task[], spot = ""): Line & { start: string; spot: string } =>
   ({ id, rev: 1, name: `Lijn ${id}`, on: true, repeat: true, start, spot, roles, tasks });
 
 export const story = {

@@ -91,7 +91,11 @@ Is er nog niets, dan maakt **Zet alles klaar** alle kaartjes, een spel en vier t
 
 Een lijn is een groepje opdrachten die op elkaar aansluiten, met rollen voor verschillende spelers. Onder **Lijnen** pas je ze aan. Je ziet de kaart die de speler krijgt, en eronder staat in gewone zinnen wat er daarna gebeurt. Met **Bewerk** typ je direct op de kaart. Er verandert pas iets als je op **Bewaar** klikt; **Annuleer** zet alles terug.
 
-- **Beginnen:** een lijn komt bij binnenkomst, wordt rondgedeeld, begint door een scan, of je start hem zelf.
+- **Beginnen:** een lijn weet zelf niet hoe hij begint. Een locatie, een gevonden kaart, de ID-kaart, binnenkomst, vaste tijden of een opdracht uit een andere lijn verwijst ernaar. Bij de lijn staat dan **Wordt gestart door**.
+- **Verder in een andere lijn:** kies bij een uitkomst "begint aan een lijn". Met **Nieuwe lijn...** maak je hem meteen. Kan de volgende lijn nog niet, bijvoorbeeld door te weinig spelers, dan begint hij zodra het wel kan. Een speler doet elke lijn één keer.
+- **Stories:** een story is het hele verhaal en verwijst naar lijnen. Een lijn mag in meer stories zitten. Op de storypagina staan alle lijnen onder elkaar, in de volgorde waarin ze uit elkaar volgen. Iedere speler volgt het verhaal in eigen tempo.
+- **Teams:** een speler hoort bij één team of bij geen. Een uitkomst ("komt bij een team") of een knop op een locatie zet je erin. Teams beheer je bij **Spullen en teams**.
+- **Voorwaarden:** bij een knop of start op een locatie, en bij de ID-kaart, kies je met **+ Voorwaarde** wanneer hij geldt: spullen, een team, of een lijn die klaar is. Bij de ID-kaart kan het ook over de ander gaan, of over hetzelfde of een ander team.
 - **Opdrachten:** scannen, antwoorden of alleen lezen. Met tijd, pogingen en een grote klok als je wilt.
 - **En dan:** bij lukken, mislukken of elke keuze krijgt iemand een opdracht, spullen, een briefje, een fiche of een hint.
 - **In een tekst** wordt `{Doelwit}` de naam van die speler, `{codenaam Doelwit}` de codenaam, `{feit Doelwit}` iets uit de dekmantel en `{de bar}` de naam van die plek.
@@ -144,6 +148,7 @@ node demo.mjs                    # proefversie in één bestand, zonder server
 | --- | --- |
 | `src/game/engine.ts` | Alle spelregels, zonder netwerk of klok |
 | `src/game/lines.ts` | Lijnen: opdrachten die op elkaar aansluiten |
+| `src/game/starts.ts` | Wat een lijn laat beginnen, voorwaarden, teams en stories |
 | `src/game/starters.ts` | De ene voorbeeldlijn en de voorbeeldlocaties |
 | `src/game/tell.ts` | Vertelt een lijn na in gewone zinnen |
 | `src/game/content.ts` | Codenamen, dekmantels, locaties en vaste teksten |

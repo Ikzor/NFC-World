@@ -3,6 +3,7 @@ import {
   admin, claimCard, emptyWorld, join, meView, nextPing, releasePings, scan, setPresent, upgrade, type Ctx, type Player, type WorldState,
 } from "../src/game/engine";
 import { answerQuest, dropQuest, MAX_OPEN, problemsOf, spotCard, type Line } from "../src/game/lines";
+import { layersOf, startersOf } from "../src/game/starts";
 import { story } from "./fixture";
 
 const LINES = story.lines;
@@ -168,7 +169,7 @@ describe("beheer", () => {
 
   test("half af bewaren mag, starten niet, en de lijst zegt wat er mist", () => {
     const { w, ctx, players } = setup(2);
-    admin.saveLine(w, { id: "nieuw", name: "Proef", on: true, start: "round", roles: [{ id: "a", name: "Een", pick: "random" }],
+    admin.saveLine(w, { id: "nieuw", name: "Proef", on: true, roles: [{ id: "a", name: "Een", pick: "random" }],
       tasks: [{ id: "t", name: "Stap", text: "Hoi {onzin}", begin: { role: "a", kind: "start", minutes: 0 }, goal: "scan", scans: [], raar: 1 }] });
     const line = admin.view(w, ctx).lines.find((l) => l.id === "nieuw")!;
     expect(line.problems.map((p) => p.text)).toEqual(["Kies wat er gescand wordt.", "Het spel weet niet wat {onzin} is."]);
@@ -225,4 +226,147 @@ test.each([[2, 25], [3, 25], [5, 20], [12, 8], [40, 3]])("%i spelers, %i avonden
     }
     expect(JSON.stringify(w).length).toBeLessThan(1_500_000);
   }
+});
+
+describe("starts, teams en stories", () => {
+  /** Een lijn met één rol en één keuze; o1 en failed leiden naar wat je meegeeft */
+  const simple = (id: string, then: Line["tasks"][number]["then"] = {}, roles: Line["roles"] = [{ id: "a", name: "Een", pick: "random" }]): Line => ({
+    id, rev: 0, name: `Lijn ${id}`, on: true, repeat: true, roles,
+    tasks: [{ id: "t", name: `Keuze ${id}`, text: "Kies.", begin: { role: "a", kind: "start", minutes: 0, spot: "", item: "" }, gives: "", goal: "answer", scans: [], needs: [], ask: "choice", question: "Wat?",
+      options: [{ id: "o1", text: "Dit" }, { id: "o2", text: "Dat" }], right: "", minutes: null, tries: null, clock: false, then }],
+  });
+  const start = (arg: string, conds: object[] = []) => ({ id: `s${arg}`, get: "line", arg, auto: true, if: conds });
+  function world(n: number, ...lines: Line[]) {
+    const s = setup(n);
+    admin.saveTeam(s.w, { id: "rood", name: "Rood" });
+    admin.saveTeam(s.w, { id: "blauw", name: "Blauw" });
+    for (const l of lines) admin.saveLine(s.w, l);
+    return s;
+  }
+
+  test("een oud bestand: de starts staan daarna bij binnenkomst, vaste tijden en de kaart", () => {
+    const { w, code } = setup(2);
+    expect(JSON.stringify(w.lines)).not.toMatch(/"start":"(round|scan|join)"/);
+    expect(w.fixed!.join.map((o) => o.arg)).toEqual(["toost"]);
+    expect(w.fixed!.round.map((o) => o.arg)).toEqual(["een"]);
+    expect(startersOf(w, "twee")).toEqual([{ from: code("DOOS"), name: "De doos", line: false }]);
+    // Nog eens inladen maakt niets dubbel
+    admin.importLines(w, story);
+    expect(startersOf(w, "twee")).toHaveLength(1);
+  });
+
+  test("een wereld uit 0.21 houdt al zijn lijnen en starts", () => {
+    const { w, ctx, code } = setup(2);
+    const old = JSON.parse(JSON.stringify(w));
+    delete old.fixed;
+    for (const c of old.cards) c.offers = c.offers?.filter((o: { auto?: boolean }) => !o.auto);
+    for (const [id, how, spot] of [["toost", "join", ""], ["een", "round", ""], ["twee", "scan", "DOOS"]]) Object.assign(old.lines.find((l: Line) => l.id === id), { start: how, spot });
+    const now = upgrade(old, ctx);
+    expect(now.lines).toEqual(w.lines);
+    expect(now.fixed).toEqual(w.fixed);
+    expect(startersOf(now, "twee").map((s) => s.from)).toEqual([code("DOOS")]);
+  });
+
+  test("een keuze zet je in een team en start een lijn uit een ander verhaal", () => {
+    const { w, ctx, players: [p, q], titles, answer, later } = world(2,
+      simple("na"), simple("kies", { o1: [{ role: "me", do: "team", arg: "rood" }, { role: "me", do: "line", arg: "na" }] }));
+    admin.startLine(w, "kies", p!.id, ctx);
+    answer(p!, "Keuze kies", "o1");
+    expect(p!.team).toBe("rood");
+    expect(meView(w, p!, ctx).team).toBe("Rood");
+    expect(titles(p!)).toEqual(["Keuze na"]);
+    expect(q!.team).toBeUndefined();
+    later(1);
+    expect(p!.finished).toEqual(["kies"]);
+    expect(startersOf(w, "na")).toEqual([{ from: "kies", name: "Lijn kies", line: true }]);
+  });
+
+  test("kan de volgende lijn nog niet, dan begint hij zodra er genoeg spelers zijn", () => {
+    const { w, ctx, players: [p], titles, answer, add, later } = world(1,
+      simple("na", {}, [{ id: "a", name: "Een", pick: "random" }, { id: "b", name: "Twee", pick: "random" }]), simple("kies", { done: [{ role: "a", do: "line", arg: "na" }] }));
+    admin.startLine(w, "kies", p!.id, ctx);
+    answer(p!, "Keuze kies", "o2");
+    expect(titles(p!)).toEqual([]);
+    add("Erbij");
+    later(1);
+    expect(titles(p!)).toEqual(["Keuze na"]);
+    expect(p!.waiting).toEqual([]);
+  });
+
+  test("een ID-kaart start een lijn bij een ander team, en de ander speelt mee", () => {
+    const { w, players: [p, q, r], meet, titles, game } = world(3, simple("duel", {}, [{ id: "a", name: "Een", pick: "random" }, { id: "b", name: "Ander", pick: "scan" }]));
+    admin.saveStarts(w, "pass", [start("duel", [{ is: "otherTeam", arg: "" }])]);
+    meet(p!, q!);
+    expect(titles(p!)).toEqual([]);
+    admin.setTeam(w, p!.id, "rood");
+    admin.setTeam(w, q!.id, "rood");
+    meet(p!, q!);
+    expect(titles(p!)).toEqual([]);
+    admin.setTeam(w, r!.id, "blauw");
+    meet(p!, r!);
+    expect(titles(p!)).toEqual(["Keuze duel"]);
+    expect(game.runs.at(-1)!.people).toEqual({ a: p!.id, b: r!.id });
+    // Een lijn doe je één keer
+    meet(p!, r!);
+    expect(titles(p!)).toEqual(["Keuze duel"]);
+  });
+
+  test("een ID-kaart met spullen van jou of de ander, en een lijn die klaar moet zijn", () => {
+    const { w, ctx, players: [p, q], meet, titles, answer, later } = world(2, simple("x"), simple("y"));
+    admin.saveStarts(w, "pass", [start("x", [{ is: "otherItem", arg: "veer" }]), start("y", [{ is: "item", arg: "steen" }, { is: "done", arg: "x" }])]);
+    admin.setItem(w, p!.id, "steen", true, ctx);
+    meet(p!, q!);
+    expect(titles(p!)).toEqual([]);
+    admin.setItem(w, q!.id, "veer", true, ctx);
+    meet(p!, q!);
+    expect(titles(p!)).toEqual(["Keuze x"]);
+    answer(p!, "Keuze x", "o1");
+    later(1);
+    meet(p!, q!);
+    expect(titles(p!)).toEqual(["Keuze y"]);
+    expect(admin.view(w, ctx).game!.players[0]!.finished).toEqual(["x"]);
+  });
+
+  test("een kaart die weg is en terugkomt, start dezelfde lijn weer", () => {
+    const { w, ctx, code } = setup(2);
+    admin.deleteCard(w, code("DOOS"), ctx);
+    expect(startersOf(w, "twee").map((s) => s.from)).toEqual(["DOOS"]);
+    admin.addProp(w, "De doos", "DOOS", ctx);
+    expect(startersOf(w, "twee").map((s) => s.from)).toEqual([code("DOOS")]);
+    admin.setSpot(w, "DOOS", code("BAR"));
+    expect(startersOf(w, "twee").map((s) => s.from)).toEqual([code("BAR")]);
+    admin.setStarts(w, "twee", ["round", "BAR"]);
+    expect(startersOf(w, "twee").map((s) => s.from)).toEqual(["round", code("BAR")]);
+  });
+
+  test("een lijn zit in twee stories; weghalen ruimt alles op", () => {
+    const { w, ctx } = world(2, simple("c"), simple("b", { o1: [{ role: "a", do: "line", arg: "c" }] }), simple("a", { o1: [{ role: "a", do: "line", arg: "b" }], o2: [{ role: "a", do: "line", arg: "c" }] }));
+    admin.saveStory(w, { id: "s1", name: "Film", lines: ["c", "b", "a", "bestaat-niet"] });
+    admin.saveStory(w, { id: "s2", name: "Vervolg", lines: ["c"] });
+    expect(layersOf({ ...w }, w.stories![0]!.lines)).toEqual([["a"], ["b"], ["c"]]);
+    admin.saveStarts(w, "round", [start("c")]);
+    admin.deleteLine(w, "c");
+    expect(w.stories!.map((s) => s.lines)).toEqual([["b", "a"], []]);
+    expect(w.fixed!.round).toEqual([]);
+    expect(admin.view(w, ctx).lines.find((l) => l.id === "b")!.problems.map((p) => p.text)).toEqual(["Kies bij het vervolg een lijn."]);
+    expect(() => admin.deleteTeam(w, "rood")).not.toThrow();
+  });
+
+  test("lijnen die in een kringetje lopen, breken het overzicht niet", () => {
+    const { w } = world(2, simple("a"), simple("b"));
+    admin.saveLine(w, simple("a", { o1: [{ role: "a", do: "line", arg: "b" }] }));
+    admin.saveLine(w, simple("b", { o1: [{ role: "a", do: "line", arg: "a" }] }));
+    expect(layersOf(w, ["a", "b"]).flat().sort()).toEqual(["a", "b"]);
+  });
+
+  test("een knop op een locatie kan een voorwaarde hebben", () => {
+    const { w, ctx, players: [p], go } = world(2);
+    const bar = w.cards.find((c) => c.name === "De bar")!;
+    admin.savePlace(w, { ...bar, offers: [{ id: "kies", get: "team", arg: "rood", if: [{ is: "notTeam", arg: "rood" }] }] }, ctx);
+    const seen = () => (go(p!, "BAR") as unknown as { offers: { id: string }[] }).offers.map((o) => o.id);
+    expect(seen()).toEqual(["kies"]);
+    admin.setTeam(w, p!.id, "rood");
+    expect(seen()).toEqual([]);
+    expect(() => admin.deleteTeam(w, "rood")).toThrow(/De bar/);
+  });
 });

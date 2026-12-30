@@ -18,8 +18,8 @@ function propForm(c: CardRow): HTMLElement {
 /** Lijnen verwijzen naar een plek. Hier kies je welk kaartje dat is. */
 function spotsPanel(v: AdminView): HTMLElement {
   const cards = v.cards.filter((c) => ["place", "prop", "secret"].includes(c.kind));
-  const used = (id: string) => v.lines.some((l) => l.on && JSON.stringify(l).includes(`"${id}"`) || l.on && JSON.stringify(l).includes(`"spot:${id}"`));
-  const open = v.spots.filter((s) => !s.now && used(s.id));
+  const used = (s: AdminView["spots"][number]) => s.used.some((u) => v.lines.some((l) => l.on && l.id === u.line));
+  const open = v.spots.filter((s) => !s.now && used(s));
   const name = h("input", { maxlength: "30", required: true, placeholder: "Bijv. De koffer" });
   return h("section", { class: "panel" }, h("h2", {}, "Plekken in de lijnen"),
     ...open.map((s) => h("div", { class: "row" }, h("strong", {}, s.name), h("span", { class: "small" }, "nog geen kaartje"),

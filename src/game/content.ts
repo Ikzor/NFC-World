@@ -40,9 +40,25 @@ export const CODENAME_LAST = [
 ];
 
 /** Wat je op een locatie kunt doen. Dit lijstje staat vast; de locaties zelf maakt de beheerder. */
-export type OfferGet = "hint" | "item" | "chip" | "picklock" | "disguise" | "note" | "line" | "peek" | "gamble" | "meet" | "busy" | "lockers" | "book";
-/** Eén ding op een locatie. arg: de spullen, de tekst of de lijn. label: leeg is de gewone knoptekst. wait: minuten tussen twee keer; 0 is altijd, null is één keer. */
-export interface Offer { id: string; get: OfferGet; arg: string; label: string; cost: number; wait: number | null }
+export type OfferGet = "hint" | "item" | "chip" | "picklock" | "disguise" | "note" | "line" | "team" | "peek" | "gamble" | "meet" | "busy" | "lockers" | "book";
+/** Een voorwaarde. Met "other" gaat het over wie je scant, dus dat kan alleen bij een ID-kaart. */
+export type CondKind = "item" | "noItem" | "team" | "notTeam" | "done" | "notDone" | "otherItem" | "otherNoItem" | "otherInTeam" | "sameTeam" | "otherTeam";
+export interface Cond { is: CondKind; arg: string }
+export const CONDS: Record<CondKind, { label: string; arg: "item" | "team" | "line" | null; other: boolean }> = {
+  item: { label: "jij hebt", arg: "item", other: false },
+  noItem: { label: "jij hebt niet", arg: "item", other: false },
+  team: { label: "jij hoort bij team", arg: "team", other: false },
+  notTeam: { label: "jij hoort niet bij team", arg: "team", other: false },
+  done: { label: "jij bent klaar met lijn", arg: "line", other: false },
+  notDone: { label: "jij bent niet klaar met lijn", arg: "line", other: false },
+  otherItem: { label: "de ander heeft", arg: "item", other: true },
+  otherNoItem: { label: "de ander heeft niet", arg: "item", other: true },
+  otherInTeam: { label: "de ander hoort bij team", arg: "team", other: true },
+  sameTeam: { label: "jullie zitten in hetzelfde team", arg: null, other: true },
+  otherTeam: { label: "jullie zitten in een ander team", arg: null, other: true },
+};
+/** Eén ding op een locatie. arg: de spullen, de tekst, het team of de lijn. if: alleen als dit allemaal klopt. auto: een lijn die vanzelf begint bij het scannen. label: leeg is de gewone knoptekst. wait: minuten tussen twee keer; 0 is altijd, null is één keer. */
+export interface Offer { id: string; get: OfferGet; arg: string; label: string; cost: number; wait: number | null; if?: Cond[]; auto?: boolean }
 /** Zonder button heeft het eigen knoppen en regels, en kan het maar één keer op een locatie. */
 export const OFFERS: Record<OfferGet, { label: string; button?: string }> = {
   hint: { label: "Een feit over een ander krijgen", button: "Zoek een aanwijzing" },
@@ -52,6 +68,7 @@ export const OFFERS: Record<OfferGet, { label: string; button?: string }> = {
   disguise: { label: "Een vermomming krijgen", button: "Pak een vermomming" },
   note: { label: "Een tekst lezen", button: "Lees het" },
   line: { label: "Een opdracht krijgen", button: "Neem de opdracht aan" },
+  team: { label: "Bij een team komen", button: "Sluit je aan" },
   peek: { label: "Vragen wie er ergens anders was" },
   gamble: { label: "Gokken om fiches" },
   meet: { label: "Samen scannen voor een fiche" },

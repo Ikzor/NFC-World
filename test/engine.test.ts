@@ -375,7 +375,7 @@ describe("locaties zelf inrichten", () => {
     expect(s.use("line")).toMatch(/nieuwe opdracht/);
     expect(s.p.chips).toBe(1);
     expect(s.game.runs.filter((r) => r.line === "een" && r.people.a === s.p.id)).toHaveLength(1);
-    expect(() => s.use("line")).toThrow(/Kom later/);
+    expect(() => s.use("line")).toThrow(/één keer/);
     expect(s.p.chips).toBe(1);
     s.w.lines!.find((l) => l.id === "een")!.on = false;
     expect(s.view().offers).toEqual([]);
@@ -474,10 +474,10 @@ describe("locaties zelf inrichten", () => {
     expect(after).not.toContain('"action"');
   });
 
-  test("vreemde invoer: hooguit tien dingen, en geen rare getallen", () => {
+  test("vreemde invoer: niet te veel dingen, en geen rare getallen", () => {
     const s = ball([knop("onzin", { cost: -4, wait: 1.5 })]);
     expect(s.w.cards.at(-1)!.offers).toEqual([{ id: "onzin", get: "hint", arg: "", label: "", cost: 0, wait: 0 }]);
-    expect(() => ball(Array.from({ length: 11 }, (_, i) => knop("hint", { id: `h${i}` })))).toThrow(/hooguit 10/);
+    expect(() => ball(Array.from({ length: 31 }, (_, i) => knop("hint", { id: `h${i}` })))).toThrow(/hooguit 30/);
     expect(() => ball([knop("hint"), knop("hint")])).toThrow(/dezelfde code/);
   });
 });

@@ -1,7 +1,9 @@
 // Vertelt een lijn na in gewone zinnen, voor in de editor en om voor te lezen.
+import { CONDS, type Cond } from "./content";
 import { effectKeys, type Effect, type Item, type Line, type Scan, type Spot, type Task } from "./lines";
 
-type Things = { items: Item[]; spots: Pick<Spot, "id" | "name">[] };
+type Named = { id: string; name: string }[];
+type Things = { items: Item[]; spots: Pick<Spot, "id" | "name">[]; lines?: Named; teams?: Named };
 const low = (s: string) => s.replace(/^(De|Het|Een) /, (x) => x.toLowerCase());
 const role = (line: Line, id: string) => line.roles.find((r) => r.id === id)?.name || "iemand";
 const spot = (t: Things, id: string) => low(t.spots.find((s) => s.id === id)?.name ?? "een plek");
@@ -37,6 +39,8 @@ export function tellEffect(line: Line, e: Effect, t: Things): string {
     case "note": return `${who} leest: “${e.arg}”`;
     case "chip": return `${who} krijgt een fiche`;
     case "hint": return `${who} krijgt een hint`;
+    case "line": return `${who} begint aan de lijn “${t.lines?.find((l) => l.id === e.arg)?.name || "..."}”`;
+    case "team": return `${who} hoort nu bij ${t.teams?.find((x) => x.id === e.arg)?.name || "een team"}`;
   }
 }
 
@@ -68,8 +72,6 @@ export function tellGoal(line: Line, task: Task, t: Things): string {
   }
 }
 
-const START = { round: "Deze lijn wordt rondgedeeld", join: "Deze lijn krijg je bij binnenkomst", hand: "Deze lijn start je zelf" };
-
 /** Opdrachten in de volgorde waarin ze gebeuren */
 export function inOrder(line: Line): Task[] {
   const out: Task[] = [];
@@ -84,8 +86,9 @@ export function inOrder(line: Line): Task[] {
   return out;
 }
 
-export function tellLine(line: Line, t: Things): string[] {
-  const out = [line.start === "scan" ? `Deze lijn begint als iemand ${spot(t, line.spot)} scant.` : `${START[line.start]}.`];
+/** by: de namen van wat de lijn start */
+export function tellLine(line: Line, t: Things, by: string[] = []): string[] {
+  const out = [by.length > 0 ? `Deze lijn begint bij: ${by.map(low).join(", ")}.` : "Deze lijn start je zelf."];
   for (const task of inOrder(line)) {
     out.push(`${tellBegin(line, task, t)} ${taskName(line, task.id)}. ${tellGoal(line, task, t)}.`);
     for (const key of effectKeys(task)) {
@@ -94,4 +97,24 @@ export function tellLine(line: Line, t: Things): string[] {
     }
   }
   return out;
+}
+
+/** Komt na "Alleen als" */
+export function tellCond(c: Cond, t: Things): string {
+  const { arg } = CONDS[c.is];
+  const list: Named | undefined = arg === "item" ? t.items : arg === "team" ? t.teams : t.lines;
+  const it = `“${list?.find((x) => x.id === c.arg)?.name || "..."}”`;
+  switch (c.is) {
+    case "item": return `jij ${it} hebt`;
+    case "noItem": return `jij ${it} niet hebt`;
+    case "team": return `jij bij ${it} hoort`;
+    case "notTeam": return `jij niet bij ${it} hoort`;
+    case "done": return `jij klaar bent met ${it}`;
+    case "notDone": return `jij niet klaar bent met ${it}`;
+    case "otherItem": return `de ander ${it} heeft`;
+    case "otherNoItem": return `de ander ${it} niet heeft`;
+    case "otherInTeam": return `de ander bij ${it} hoort`;
+    case "sameTeam": return "jullie in hetzelfde team zitten";
+    case "otherTeam": return "jullie in een ander team zitten";
+  }
 }
