@@ -1,7 +1,7 @@
 // Stories en lijnen lezen en schrijven. Je ziet de kaart zoals een speler hem krijgt, en typt er met Bewerk direct op; eronder staat in gewone zinnen wat er daarna gebeurt. Elke opdracht bewaar je apart.
 import { copyOf, moveUp, putAfter, removeTask, same } from "../game/edit";
 import { effectKeys, MAX_TASKS, problemsOf, type Effect, type EffectKind, type Item, type Line, type RolePick, type Task } from "../game/lines";
-import { keyLabel, roleOf, tellBegin, tellGoal, tellLine, tellStep } from "../game/tell";
+import { keyLabel, oneChoice, roleOf, tellBegin, tellGoal, tellLine, tellStep } from "../game/tell";
 import { endDot, eventProblems, layersOf, leadsTo, linksOf, type EventDo, type GameEvent, type Starter, type Story, type Team } from "../game/starts";
 import type { WorldState } from "../game/engine";
 import type { AdminView } from "../game/views";
@@ -364,11 +364,11 @@ function answerRows(line: Line, task: Task): (Node | false)[] {
     pick(task.ask, [["choice", "Kiezen uit knoppen"], ["typed", "Een woord of code intypen"], ["who", "Een speler aanwijzen"]], (v) => {
       task.ask = v as Task["ask"];
       task.right = "";
-      if (v === "choice") while (task.options.length < 2) task.options.push({ id: id("o"), text: "" });
+      if (v === "choice" && task.options.length === 0) while (task.options.length < 2) task.options.push({ id: id("o"), text: "" });
     }, "Hoe antwoord je"),
     ...(task.ask === "choice" ? [
       ...task.options.map((o, i) => h("div", { class: "effect" }, field(o.text, (v) => { o.text = v; }, { placeholder: `Keuze ${i + 1}`, maxlength: "60", class: "wide-field", "aria-label": `Keuze ${i + 1}` }),
-        task.options.length > 2 && h("button", { type: "button", class: "remove", "aria-label": "Haal weg", click: () => { task.options.splice(i, 1); touch(true); } }, "×"))),
+        task.options.length > 1 && h("button", { type: "button", class: "remove", "aria-label": "Haal weg", click: () => { task.options.splice(i, 1); touch(true); } }, "×"))),
       task.options.length < 8 && button("Nog een keuze", () => { task.options.push({ id: id("o"), text: "" }); touch(true); }),
     ] : task.ask === "typed" ? [field(task.right, (v) => { task.right = v; }, { placeholder: "Het goede antwoord", maxlength: "60", "aria-label": "Het goede antwoord" })]
       : [h("div", { class: "effect" }, h("span", {}, "Goed is"), pick(task.right, roleOptions(line), (v) => { task.right = v; }, "Wie is goed"))]),
@@ -380,7 +380,7 @@ function settings(line: Line, task: Task): HTMLElement {
   const goal = (g: Task["goal"], label: string) => h("button", { type: "button", "aria-pressed": task.goal === g ? "true" : "false", click: () => {
     task.goal = g;
     if (g === "scan" && task.scans.length === 0) task.scans.push({ id: id("s"), by: "", what: "" });
-    if (g === "answer" && task.ask === "choice") while (task.options.length < 2) task.options.push({ id: id("o"), text: "" });
+    if (g === "answer" && task.ask === "choice" && task.options.length === 0) while (task.options.length < 2) task.options.push({ id: id("o"), text: "" });
     touch(true);
   } }, label);
   const fresh = (kind: "start" | "scan", mins = 0) => ({ role: b?.role ?? (roleOf(line, task) || line.roles[0]!.id), kind, minutes: mins, spot: "", item: "" });
@@ -404,7 +404,8 @@ function settings(line: Line, task: Task): HTMLElement {
       check("Grote klok", task.clock, (v) => { task.clock = v; })),
     h("div", { class: "effect" }, h("span", {}, "Je krijgt erbij"), itemPick(task.gives, (v) => { task.gives = v; }, "niets")),
     h("h3", {}, "En dan?"),
-    ...effectKeys(task).map((key) => outcomeBox(line, task, key)),
+    // Bij één knop is de keuze hetzelfde als "Daarna"
+    ...effectKeys(task).filter((key) => !oneChoice(task) || key === "done" || key === "failed" || !!task.then[key]?.length).map((key) => outcomeBox(line, task, key)),
     confirmButton("Verwijder deze opdracht", "Zeker weten?", () => void change(task.id, (l) => removeTask(l, task.id), () => { drafts.delete(task.id); newborn.delete(task.id); }), "small-button quiet"));
 }
 

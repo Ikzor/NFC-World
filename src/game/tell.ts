@@ -67,9 +67,12 @@ export function tellStep(line: Line, task: Task, e: Effect, t: Things): { text: 
   return { text: `${when}${to > from ? "Naar" : to < from ? "Terug naar" : "Opnieuw"} `, to: e.arg, after: "." };
 }
 
+/** Eén knop om op te tikken: er valt niets te kiezen */
+export const oneChoice = (t: Task) => t.goal === "answer" && t.ask === "choice" && t.options.length === 1;
+
 /** Hoe een uitkomst heet: "Lukt het", "Mislukt het" of de keuze */
 export function keyLabel(line: Line, task: Task, key: string, t: Things): string {
-  if (key === "done") return task.goal === "read" ? "Daarna" : effectKeys(task).length > 2 ? "Bij elke keuze" : "Lukt het";
+  if (key === "done") return task.goal === "read" || oneChoice(task) ? "Daarna" : effectKeys(task).length > 2 ? "Bij elke keuze" : "Lukt het";
   if (key === "failed") return "Mislukt het";
   const scan = task.goal === "scan" && task.scans.find((s) => s.id === key);
   return scan ? tellScan(line, scan, t, roleOf(line, task)) : `Keuze “${task.options.find((o) => o.id === key)?.text || "..."}”`;
@@ -88,7 +91,7 @@ export function tellGoal(line: Line, task: Task, t: Things): string {
   switch (task.goal) {
     case "read": return "Alleen lezen";
     case "scan": return task.scans.length === 0 ? "Scannen" : `${task.scans.map((s) => tellScan(line, s, t, roleOf(line, task))).join(", of ")}${task.needs.length > 0 ? `, met ${task.needs.map((n) => item(t, n)).join(" en ")}` : ""}${time}`;
-    case "answer": return `${task.ask === "choice" ? "Een keuze maken" : task.ask === "who" ? "De goede persoon aanwijzen" : "Het goede antwoord intypen"}${time}`;
+    case "answer": return `${oneChoice(task) ? `Tikken op “${task.options[0]!.text || "..."}”` : task.ask === "choice" ? "Een keuze maken" : task.ask === "who" ? "De goede persoon aanwijzen" : "Het goede antwoord intypen"}${time}`;
   }
 }
 

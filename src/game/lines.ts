@@ -353,8 +353,9 @@ export function problemsOf(w: WorldState, line: Line): Problem[] {
       if (t.needs.some((n) => !item(n))) say("Kies de spullen opnieuw.");
     }
     if (t.goal === "answer") {
-      if (!t.question) say("Schrijf de vraag.");
-      if (t.ask === "choice" && t.options.filter((o) => o.text).length < Math.max(2, t.options.length)) say("Vul minstens twee keuzes in.");
+      // Eén knop spreekt voor zich
+      if (!t.question && !(t.ask === "choice" && t.options.length === 1)) say("Schrijf de vraag.");
+      if (t.ask === "choice" && (t.options.length === 0 || t.options.some((o) => !o.text))) say("Vul elke keuze in, of haal hem weg.");
       if (t.ask === "typed" && !plain(t.right)) say("Vul het goede antwoord in.");
       if (t.ask === "who" && !hasRole(t.right)) say("Kies wie het goede antwoord is.");
     }

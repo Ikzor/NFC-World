@@ -4,6 +4,7 @@ import {
 } from "../src/game/engine";
 import { answerQuest, dropQuest, MAX_OPEN, problemsOf, spotCard, type Line } from "../src/game/lines";
 import { layersOf, startersOf } from "../src/game/starts";
+import { tellLine } from "../src/game/tell";
 import { story } from "./fixture";
 
 const LINES = story.lines;
@@ -253,6 +254,23 @@ describe("starts, teams en stories", () => {
     // Nog eens inladen maakt niets dubbel
     admin.importLines(w, story);
     expect(startersOf(w, "twee")).toHaveLength(1);
+  });
+
+  test("één antwoordknop is genoeg, ook zonder vraag", () => {
+    const line = simple("knop", { done: [{ role: "a", do: "chip", arg: "" }] });
+    const task = line.tasks[0]!;
+    Object.assign(task, { question: "", options: [{ id: "o1", text: "Ik ben er" }] });
+    const { w, ctx, add } = world(2, line);
+    expect(problemsOf(w, w.lines!.find((l) => l.id === "knop")!)).toEqual([]);
+    expect(tellLine(line, { items: [], spots: [] }).join(" ")).toMatch(/Tikken op “Ik ben er”.*Daarna\? Een krijgt een fiche/);
+    const p = add("Kim");
+    admin.startLine(w, "knop", p.id, ctx);
+    const q = meView(w, p, ctx).quests.find((x) => x.title === "Keuze knop")!;
+    const { chips } = p;
+    answerQuest(w, p, q.id, "o1", ctx);
+    expect(p.chips).toBe(chips + 1);
+    task.options[0]!.text = "";
+    expect(problemsOf(w, line).map((x) => x.text)).toEqual(["Vul elke keuze in, of haal hem weg."]);
   });
 
   test("een wereld uit 0.21 houdt al zijn lijnen en starts", () => {
