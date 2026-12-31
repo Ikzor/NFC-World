@@ -360,7 +360,7 @@ function askBody(q: QuestView, ask: AskView): (Node | false)[] {
     case "read": return [h("button", { type: "button", click: () => void call("drop", { id: q.id }, true) }, "Gelezen")];
     case "scan": return ask.spot ? [h("p", { class: "hint" }, "Scan ", h("strong", {}, ask.spot), ".")]
       : ask.own ? [h("p", { class: "hint" }, "Laat je ID-kaart scannen.")] : [];
-    case "choice": return [question, h("div", { class: "answers" }, ...ask.options.map((o) => confirmButton(o.text, "Zeker weten?", () => send(o.id), "")))];
+    case "choice": return [question, h("div", { class: "answers" }, ...ask.options.map((o) => ask.options.length === 1 ? h("button", { type: "button", click: () => send(o.id) }, o.text) : confirmButton(o.text, "Zeker weten?", () => send(o.id), "")))];
     case "typed": {
       const input = h("input", { required: true, autocomplete: "off", maxlength: "60", ...(ask.digits ? { inputmode: "numeric" } : {}) });
       return [h("form", { submit: (e) => { e.preventDefault(); send(input.value); } }, h("label", {}, ask.question, input), h("button", { type: "submit" }, "Klaar"))];
