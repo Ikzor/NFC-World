@@ -1,6 +1,6 @@
 // De spelpagina. Staat op de telefoon van een speler, en ook in beheer als je iemand overneemt.
 import type { AskView, CardView, MeView, PlayerResponse, QuestStatus, QuestView, Trace, Visitor } from "../game/views";
-import { ApiError, clock, confirmButton, dayAndTime, h, post, some } from "./dom";
+import { ApiError, clock, confirmButton, dayAndTime, h, post, some, VERSION } from "./dom";
 import { nfcAllowed, nfcSupported, readTags } from "./nfc";
 import { iphoneNote, isInstalled, notifyPanel, notifyState, subscribe } from "./notify";
 
@@ -22,6 +22,11 @@ let message: { text: string; bad: boolean } | null = null;
 let busy = false;
 let shown = "";
 let menuOpen = false;
+type Tab = "here" | "tasks" | "me";
+let tab: Tab = "tasks";
+/** Het item waar je op tikte, en of je alle berichten ziet */
+let picked: string | null = null;
+let older = false;
 let scanning = false;
 let pushKey = "";
 let texts: PlayerResponse["texts"] | null = null;
@@ -56,7 +61,11 @@ async function call(action: string, body: object = {}, keepCard = false) {
     pushKey = r.pushKey;
     texts = r.texts;
     if (as && !me) throw new Error("Deze speler bestaat niet meer.");
-    if (!keepCard) card = r.card;
+    if (!keepCard) {
+      card = r.card;
+      if (card && card.kind !== "game") goTo("here");
+      else if (tab === "here") goTo("tasks");
+    }
     message = r.message ? { text: r.message, bad: false } : null;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401 && !as) localStorage.removeItem(TOKEN);
@@ -94,8 +103,16 @@ async function enableNotifications() {
 function closeCard() {
   card = message = null;
   forget();
+  goTo("tasks");
   render();
   top();
+}
+/** Van tabblad wisselen klapt alles weer dicht, tegen meekijkers */
+function goTo(next: Tab) {
+  if (next === tab) return;
+  tab = next;
+  picked = null;
+  older = false;
 }
 let forget = () => { history.replaceState(null, "", `/${location.hash}`); };
 
@@ -167,7 +184,7 @@ export async function refresh() {
       texts = r.texts;
       if (!r.me) card = null;
       me = r.me;
-      if (newest) { chosen = me?.quests[0]?.id ?? null; card = message = null; }
+      if (newest) { chosen = me?.quests[0]?.id ?? null; card = message = null; menuOpen = false; goTo("tasks"); }
       newest = false;
       render();
     }
@@ -251,7 +268,14 @@ function placePanel(c: Extract<CardView, { kind: "place" }>): HTMLElement {
   if (c.busy) body.push(h("ul", {}, ...c.busy.map((b) =>
     h("li", {}, `${b.name}: ${b.count === 1 ? "1 bezoeker" : `${b.count} bezoekers`}`))));
   if (c.lockers) body.push(
-    button("Bekijk mijn kluisje", () => { card = null; message = null; render(); root.querySelector("#identity")?.scrollIntoView(); }),
+    button("Bekijk mijn kluisje", () => { 
+      card = message = null;
+      goTo("me");
+      render();
+      const mine = root.querySelector<HTMLDetailsElement>("#identity");
+      if (mine) mine.open = true;
+      mine?.scrollIntoView();
+    }),
     h("h3", {}, "Of breek in bij"),
     c.lockers.length === 0 ? h("p", {}, "Er zijn nog geen andere spelers.")
       : h("div", { class: "answers" }, ...c.lockers.map((p) => button(p.name, () => void call("locker", { code: cardCode, target: p.id }), "quiet"))));
@@ -382,34 +406,121 @@ const talkPanel = () => h("section", { class: "panel todo" }, h("h2", {}, "De do
 const scanControl = () => !as && nfcSupported() && !scanning
   && h("button", { type: "button", click: () => void startScanning(true) }, "Zet scannen aan");
 
-function home(v: MeView): (HTMLElement | false | null | undefined)[] {
-  const full = v.known.length + v.notes.length + v.items.length + v.picklocks + v.disguises > 0;
+function hereTab(): (HTMLElement | false | null)[] {
+  return [card ? closable(cardPanel(card)) : h("section", { class: "panel" }, h("h2", {}, "Nog nergens"), h("p", {}, "Scan een kaart. Wat je daar kunt doen, staat dan hier.")), scanControl()];
+}
+
+function tasksTab(v: MeView): (HTMLElement | false | null)[] {
   return [
+    scanControl(),
     v.talk && talkPanel(),
     ...quests(v),
     !as && iphoneNote(v),
     !as && notifyState() === "ask" && notifyPanel(v.recovery, v.reachable, () => void enableNotifications()),
     v.present && !v.hasPass && h("section", { class: "panel todo" }, h("h2", {}, "Pak een ID-kaart"),
       h("p", {}, "Scan bij de deur een vrije kaart.")),
-    v.messages.length > 0 && h("section", { class: "panel" }, h("h2", {}, "Berichten"),
-      h("ul", { class: "log" }, ...v.messages.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text, p.from && h("span", { class: "small" }, ` (${p.from})`))))),
-    h("details", { class: "panel identity", id: "identity" },
-      h("summary", {}, "Jouw geheime identiteit"),
+  ];
+}
+
+const PER_ROW = 4;
+type Carried = MeView["items"][number];
+/** Plaatjes op een rij. Tik je er een aan, dan komt de uitleg direct onder die rij. */
+function itemGrid(items: Carried[]): HTMLElement {
+  const key = (i: Carried) => `${i.name}|${i.text}`;
+  const at = items.findIndex((i) => key(i) === picked);
+  const tiles: HTMLElement[] = items.map((i, n) => h("button", {
+    type: "button", class: "item-tile", "aria-label": i.count > 1 ? `${i.name}, ${i.count} keer` : i.name, "aria-expanded": n === at ? "true" : "false",
+    click: () => {
+      picked = n === at ? null : key(i);
+      render();
+      root.querySelectorAll<HTMLElement>(".item-tile")[n]?.focus({ preventScroll: true });
+      root.querySelector(".item-info")?.scrollIntoView({ block: "nearest" });
+    },
+  }, i.icon || "📦", i.count > 1 && h("b", {}, String(i.count))));
+  const i = items[at];
+  if (i) tiles.splice(Math.min(items.length, (Math.floor(at / PER_ROW) + 1) * PER_ROW), 0, h("div", { class: "item-info", role: "status" },
+    h("h3", {}, i.name), i.text && h("p", { class: "story" }, i.text),
+    i.use && h("p", { class: "story" }, h("strong", {}, "Wat kun je ermee? "), i.use)));
+  return h("div", { class: "item-grid" }, ...tiles);
+}
+
+const SHOWN = 4;
+/** Ingeklapt vak op Ik. De naam verraadt niets; een stipje zegt dat er iets nieuws in zit. */
+function section(v: MeView, id: Part, title: string, ...body: (Node | false | null)[]): HTMLElement {
+  const el = h("details", { class: `panel ${id}`, id, "data-key": id, toggle: () => {
+    if (!el.open) return;
+    see(v, id);
+    el.querySelector(".dot")?.remove();
+  } }, h("summary", {}, title, unseen(v, id) && dot()), ...body);
+  return el;
+}
+function meTab(v: MeView): (HTMLElement | false | null)[] {
+  const total = v.items.reduce((n, i) => n + i.count, 0);
+  const messages = older ? v.messages : v.messages.slice(0, SHOWN);
+  return [
+    section(v, "items", `Spullen (${total})`, total > 0 ? itemGrid(v.items) : h("p", {}, "Je hebt niets op zak. Dat is verdacht.")),
+    h("section", { class: "panel" }, h("h2", {}, "Berichten"),
+      messages.length > 0 ? h("ul", { class: "log" }, ...messages.map((p) => h("li", {}, h("time", {}, clock(p.at)), " ", p.text, p.from && h("span", { class: "small" }, ` (${p.from})`))))
+        : h("p", {}, "Nog geen berichten."),
+      v.messages.length > SHOWN && h("button", { type: "button", class: "quiet", click: () => { older = !older; render(); } }, older ? "Alleen de laatste" : "Oudere berichten")),
+    section(v, "file", "Dossier",
+      v.known.length + v.notes.length === 0 ? h("p", {}, "Nog leeg. Verdacht leeg.") : h("ul", {},
+        ...v.known.map((k) => h("li", {}, `${k.name} is `, h("strong", {}, k.codename), ".")),
+        ...v.notes.map((n) => h("li", { class: "story" }, n)))),
+    section(v, "identity", "Geheime identiteit",
       h("p", { class: "codename" }, v.codename),
-      v.team && (v.team.text ? h("details", { id: "team" }, h("summary", {}, "Team: ", h("strong", {}, v.team.name)), h("p", { class: "story" }, v.team.text))
+      !!v.team && (v.team.text ? h("details", { id: "team" }, h("summary", {}, "Team: ", h("strong", {}, v.team.name)), h("p", { class: "story" }, v.team.text))
         : h("p", {}, "Team: ", h("strong", {}, v.team.name))),
       factList(v.cover),
       h("p", { class: "small" }, "Noemt iemand je codenaam? Dan laat je je ID-kaart scannen.")),
-    h("details", { class: "panel" }, h("summary", {}, "Jouw dossier"),
-      !full && h("p", {}, "Nog leeg. Verdacht leeg."),
-      h("ul", {},
-        ...v.items.map((i) => h("li", {}, h("strong", {}, i.name), i.text && `. ${i.text}`)),
-        v.picklocks > 0 && h("li", {}, v.picklocks === 1 ? "1 loper" : `${v.picklocks} lopers`),
-        v.disguises > 0 && h("li", {}, `${v.disguises === 1 ? "1 vermomming" : `${v.disguises} vermommingen`}, voor je volgende bezoek`),
-        ...v.known.map((k) => h("li", {}, `${k.name} is `, h("strong", {}, k.codename), ".")),
-        ...v.notes.map((n) => h("li", { class: "story" }, n)))),
+    h("details", { class: "panel" }, h("summary", {}, "Logboek"),
+      h("ul", { class: "log" }, ...v.log.map((l) => h("li", {}, h("time", {}, clock(l.at)), " ", l.text)))),
   ];
 }
+
+// ---------- stipjes ----------
+
+/** Waar iets nieuws in kan staan. me is het hele tabblad, de rest een vak daarop. */
+type Part = "tasks" | "me" | "items" | "file" | "identity";
+const SEEN = "nfcworld.gezien";
+let seen: { who: string; parts: Partial<Record<Part, string>> } | null = null;
+
+/** Kort kenmerk van wat er staat. Verandert het, dan is er nieuws. */
+function mark(v: MeView, part: Part): string {
+  const what = part === "tasks" ? [v.quests.map((q) => [q.id, q.text, q.status === "late"]), v.past.map((q) => [q.id, q.status])]
+    : part === "items" ? v.items : part === "file" ? [v.known, v.notes] : part === "identity" ? v.team
+    : [v.messages.map((m) => [m.at, m.text]), v.items, v.known, v.notes, v.team];
+  let n = 7;
+  for (const c of JSON.stringify(what)) n = (n * 31 + c.charCodeAt(0)) | 0;
+  return n.toString(36);
+}
+/** Elke scan op een iPhone opent een nieuwe bladzijde, dus de telefoon onthoudt wat je al zag */
+function loadSeen(v: MeView) {
+  if (seen?.who === v.recovery) return;
+  try {
+    seen = as ? null : JSON.parse(localStorage.getItem(SEEN) ?? "null");
+  } catch { seen = null; }
+  if (seen?.who === v.recovery) return;
+  seen = { who: v.recovery, parts: {} };
+  for (const part of ["me", "items", "file", "identity"] as const) seen.parts[part] = mark(v, part);
+}
+const unseen = (v: MeView, part: Part) => seen?.parts[part] !== mark(v, part);
+function see(v: MeView, part: Part) {
+  if (!seen || !unseen(v, part)) return;
+  seen.parts[part] = mark(v, part);
+  if (!as) localStorage.setItem(SEEN, JSON.stringify(seen));
+}
+const dot = () => h("span", { class: "dot", role: "img", "aria-label": "Nieuw" });
+
+const TABS: [Tab, string, string][] = [["here", "📍", "Hier"], ["tasks", "✉️", "Missies"], ["me", "🕵️", "Ik"]];
+const tabBar = (v: MeView) => h("nav", { class: "tabs", "aria-label": "Tabbladen" }, ...TABS.map(([id, icon, name]) =>
+  h("button", { type: "button", "aria-pressed": tab === id && !menuOpen ? "true" : "false", click: () => {
+    message = null;
+    menuOpen = false;
+    goTo(id);
+    render();
+    top();
+  } }, h("span", { "aria-hidden": "true" }, icon), name, id !== "here" && unseen(v, id) && dot())));
 
 /** Alles wat je tijdens het spelen niet steeds hoeft te zien */
 function menu(v: MeView): (HTMLElement | false | null)[] {
@@ -417,13 +528,12 @@ function menu(v: MeView): (HTMLElement | false | null)[] {
     h("button", { type: "button", click: () => showMenu(false) }, "Terug naar het spel"),
     h("details", { class: "panel" }, h("summary", {}, `Oude opdrachten (${v.past.length})`),
       ...v.past.map((q) => h("details", { class: "mission past" }, h("summary", { class: `bar ${q.status}` }, ...bar(q)), h("p", { class: "story" }, q.text)))),
-    h("details", { class: "panel" }, h("summary", {}, "Logboek"),
-      h("ul", { class: "log" }, ...v.log.map((l) => h("li", {}, h("time", {}, clock(l.at)), " ", l.text)))),
     h("details", { class: "panel" }, h("summary", {}, `Op het feest (${v.guests.length})`), h("p", {}, v.guests.join(", "))),
     !as && (notifyState() === "on" ? h("p", { class: "small" }, "Meldingen staan aan.") : notifyPanel(v.recovery, v.reachable, () => void enableNotifications())),
     h("section", { class: "panel" }, h("h2", {}, "Herstelcode"),
       h("p", {}, "Andere telefoon? Vul daar deze code in: ", h("strong", {}, v.recovery)),
       v.present && confirmButton("Ik ga naar huis", "Zeker weten?", () => { menuOpen = false; void call("present", { present: false }); })),
+    !as && h("p", { class: "small version" }, VERSION),
   ];
 }
 
@@ -435,18 +545,28 @@ function showMenu(open: boolean) {
 
 function render() {
   // Niet opnieuw tekenen als er niets veranderd is: scheelt springende knoppen
-  const state = JSON.stringify([as, me, texts, card, message, scanning, menuOpen, chosen, !as && notifyState()]);
+  const state = JSON.stringify([as, me, texts, card, message, scanning, menuOpen, chosen, tab, picked, older, !as && notifyState()]);
   if (state === shown) return;
   shown = state;
   if (!me) menuOpen = false;
-  const opened = new Set([...main.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
-  const parts = me ? menuOpen ? menu(me) : [countdown(me), card && closable(cardPanel(card)), scanControl(), ...home(me)]
+  if (me) {
+    loadSeen(me);
+    if (tab !== "here" && !menuOpen) see(me, tab);
+  }
+  if (root === document.body) root.classList.toggle("playing", !!me);
+  const keyOf = (d: HTMLElement) => d.dataset.key ?? d.querySelector("summary")!.textContent;
+  // Alleen wat op hetzelfde tabblad openstond, blijft open
+  const place = `${tab} ${menuOpen}`;
+  const opened = new Set(main.dataset.place === place ? [...main.querySelectorAll<HTMLElement>("details[open]")].map(keyOf) : []);
+  main.dataset.place = place;
+  const parts = me ? menuOpen ? menu(me) : tab === "here" ? hereTab() : tab === "me" ? meTab(me) : tasksTab(me)
     : as ? [] : [...welcome(), card?.kind !== "game" && scanControl()];
   main.replaceChildren(...some<Node>(
     me && h("header", {}, h("span", {}, me.name), h("b", {}, me.chips !== null ? chips(me.chips) : ""),
       !menuOpen && h("button", { type: "button", class: "quiet", click: () => showMenu(true) }, "Menu")),
-    message && h("p", { class: message.bad ? "message bad" : "message", role: "status" }, message.text), ...parts));
-  for (const d of main.querySelectorAll("details")) if (opened.has(d.querySelector("summary")!.textContent)) d.open = true;
+    me && countdown(me),
+    message && h("p", { class: message.bad ? "message bad" : "message", role: "status" }, message.text), ...parts, me && tabBar(me)));
+  for (const d of main.querySelectorAll("details")) if (opened.has(keyOf(d))) d.open = true;
 }
 
 function boot(el: HTMLElement) {
@@ -499,6 +619,7 @@ export function startEmbedded(el: HTMLElement, key: () => string | null, onChang
     me = card = message = chosen = null;
     pendingScan = cardCode = null;
     menuOpen = false;
+    goTo("tasks");
     if (player && !busy) void call("me");
     else if (!player) render();
   };

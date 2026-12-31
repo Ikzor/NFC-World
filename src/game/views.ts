@@ -43,9 +43,8 @@ export interface MeView {
   team: { name: string; text: string } | null;
   cover: { label: string; value: string }[];
   hasPass: boolean;
-  picklocks: number;
-  disguises: number;
-  items: { name: string; text: string }[];
+  /** Lopers en vermommingen horen hier ook bij. count: hoeveel je er hebt. */
+  items: { name: string; text: string; icon: string; use: string; count: number }[];
   /** null als er geen locaties zijn */
   chips: number | null;
   /** Openstaande opdrachten, nieuwste eerst */

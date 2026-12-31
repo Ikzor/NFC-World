@@ -28,6 +28,9 @@ let trouble: { at: string; text: string } | null = null;
 let tale: Story | null = null;
 /** Wat er bij een team getypt is en nog niet bewaard */
 const typed = new Map<string, { name: string; text: string }>();
+/** Hetzelfde voor spullen */
+const typedItems = new Map<string, Required<Omit<Item, "id">>>();
+const ICONS = [..."💼🔑📁📜💌📷🎥📼💾💿🔦🔍🔭🎧🎤📻📡🔌🔋💣🧨🔪💉💊🧪🍸🍷🥃🚬💍💎💰💵🪙🎲🃏🎩🧤👔🎭📕📰📞📱💻⏰🧭🚗🚁⛵"];
 /** De gebeurtenis die openstaat, in plaats van een lijn */
 let moment: GameEvent | null = null;
 /** Vanuit welke story je naar deze lijn ging */
@@ -722,13 +725,30 @@ function open(next: Line, isNew = false) {
 
 function itemsPage(v: AdminView): HTMLElement[] {
   const form = (i: Item | null) => {
-    const name = h("input", { value: i?.name ?? "", maxlength: "60", required: true });
-    const text = h("input", { value: i?.text ?? "", maxlength: "300", placeholder: "Mag leeg blijven" });
-    const hidden = h("input", { type: "checkbox", checked: !!i?.hidden });
-    return h("form", { submit: (e) => { e.preventDefault(); void act("saveItem", { id: i?.id ?? id("i"), name: name.value, text: text.value, hidden: hidden.checked }); } },
-      h("label", {}, "Naam", name), h("label", {}, "Wat de drager leest", text), h("label", { class: "check" }, hidden, "De drager weet het niet"),
+    const key = i?.id ?? "";
+    const now = typedItems.get(key) ?? { name: i?.name ?? "", text: i?.text ?? "", icon: i?.icon ?? "", use: i?.use ?? "", hidden: !!i?.hidden, steal: !!i?.steal };
+    const keep = () => { typedItems.set(key, { name: name.value, text: text.value, icon: icon.value, use: use.value, hidden: hidden.checked, steal: steal.checked }); };
+    const name = h("input", { value: now.name, maxlength: "60", required: true, input: keep });
+    const text = h("input", { value: now.text, maxlength: "300", placeholder: "Mag leeg blijven", input: keep });
+    const use = h("input", { value: now.use, maxlength: "300", placeholder: "Mag leeg blijven", input: keep });
+    const hidden = h("input", { type: "checkbox", checked: now.hidden, change: keep });
+    const steal = h("input", { type: "checkbox", checked: now.steal, change: keep });
+    const icon = h("input", { value: now.icon, maxlength: "40", class: "emoji", placeholder: "📦", input: () => { keep(); show(); } });
+    const signs = ICONS.map((x) => h("button", { type: "button", "aria-label": x, click: () => { icon.value = icon.value === x ? "" : x; keep(); show(); } }, x));
+    const show = () => { for (const b of signs) b.setAttribute("aria-pressed", b.textContent === icon.value ? "true" : "false"); };
+    show();
+    const send = async () => {
+      const sent = { name: name.value, text: text.value, icon: icon.value, use: use.value, hidden: hidden.checked, steal: steal.checked };
+      if (await act("saveItem", { id: i?.id ?? id("i"), ...sent }, true) && same(typedItems.get(key) ?? sent, sent)) typedItems.delete(key);
+      state.render();
+    };
+    return h("form", { submit: (e) => { e.preventDefault(); void send(); } },
+      h("label", {}, "Naam", name), h("label", {}, "Plaatje", icon), h("div", { class: "emoji-list" }, ...signs),
+      h("label", {}, "Uitleg", text), h("label", {}, "Wat kun je ermee?", use),
+      h("label", { class: "check" }, hidden, "De drager weet het niet"),
+      h("label", { class: "check" }, steal, "Te stelen (stelen zit nog niet in het spel)"),
       h("div", { class: "buttons" }, h("button", { type: "submit", class: "quiet" }, i ? "Bewaar" : "Voeg toe"),
-        i && confirmButton("Verwijder", "Zeker weten?", () => void act("deleteItem", { id: i.id }))));
+        i && confirmButton("Verwijder", "Zeker weten?", () => { typedItems.delete(key); void act("deleteItem", { id: i.id }); })));
   };
   const team = (t: Team | null) => {
     const key = t?.id ?? "";
@@ -748,8 +768,8 @@ function itemsPage(v: AdminView): HTMLElement[] {
   };
   return [h("h2", {}, "Teams"), h("details", { class: "panel", open: typed.has("") }, h("summary", {}, h("strong", {}, "Nieuw team")), team(null)),
     ...v.teams.map((t) => h("details", { class: "panel", open: typed.has(t.id) }, h("summary", {}, h("strong", {}, t.name)), team(t))),
-    h("h2", {}, "Spullen"), h("details", { class: "panel" }, h("summary", {}, h("strong", {}, "Iets nieuws")), form(null)),
-    ...v.items.map((i) => h("details", { class: "panel" }, h("summary", {}, h("strong", {}, i.name), i.hidden && h("span", { class: "small" }, " geheim")), form(i)))];
+    h("h2", {}, "Spullen"), h("details", { class: "panel", open: typedItems.has("") }, h("summary", {}, h("strong", {}, "Iets nieuws")), form(null)),
+    ...v.items.map((i) => h("details", { class: "panel", open: typedItems.has(i.id) }, h("summary", {}, `${i.icon ?? "📦"} `, h("strong", {}, i.name), h("span", { class: "small" }, some(i.hidden && " geheim", i.steal && " te stelen").join(","))), form(i)))];
 }
 
 function loadFile() {
