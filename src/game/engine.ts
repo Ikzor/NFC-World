@@ -848,6 +848,19 @@ export function actAtPlace(w: WorldState, player: Player, code: string, move: Pl
 
 const canReach = (game: Game, id: string) => Object.values(game.push).some((s) => s.playerId === id);
 
+/** Wat een speler op zak heeft en daarvan weet */
+function carried(w: WorldState, player: Player): MeView["items"] {
+  const count = (id: string) => player.items.filter((x) => x === id).length;
+  return [
+    ...[...new Set(player.items)].flatMap((id) => {
+      const i = itemOf(w, id);
+      return !i || i.hidden ? [] : [{ name: i.name, text: i.text, icon: i.icon ?? "", use: i.use ?? "", count: count(id) }];
+    }),
+    { name: "Loper", text: "Past op elk kluisje. Eén keer.", icon: "🗝️", use: "Breek in bij een kluisje zonder de vraag te beantwoorden.", count: player.picklocks },
+    { name: "Vermomming", text: "Een zonnebril met een snor eraan.", icon: "🥸", use: "Bij je volgende bezoek aan een locatie laat je een valse codenaam achter. Dat gaat vanzelf.", count: player.disguises },
+  ].filter((i) => i.count > 0);
+}
+
 export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
   const game = needGame(w);
   return {
@@ -856,9 +869,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     codename: player.codename, team: teamView(w, player),
     cover: FACT_KEYS.map((f) => factView(player, f)),
     hasPass: owns(w, game, player.id, "pass"),
-    picklocks: player.picklocks,
-    disguises: player.disguises,
-    items: player.items.flatMap((id) => itemOf(w, id) ?? []).filter((i) => !i.hidden).map(({ name, text }) => ({ name, text })),
+    items: carried(w, player),
     chips: hasTraces(w) ? player.chips : null,
     ...questsOf(w, game, player, ctx),
     known: game.players
@@ -867,7 +878,7 @@ export function meView(w: WorldState, player: Player, ctx: Ctx): MeView {
     messages: [
       ...game.pings.filter((p) => p.sent && !p.hidden && (!p.to || p.to.includes(player.id))).map(({ at, text, from }) => ({ at, text, from: from ?? null })),
       ...player.letters.map((l) => ({ ...l, from: null })),
-    ].sort((a, b) => b.at - a.at).slice(0, 4),
+    ].sort((a, b) => b.at - a.at).slice(0, 60),
     notes: player.notes,
     log: player.log,
     guests: game.players.filter((p) => p.present).map((p) => p.name).sort((a, b) => a.localeCompare(b)),

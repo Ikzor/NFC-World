@@ -97,7 +97,8 @@ Met de pijl klap je een opdracht in tot alleen de titel. **+ Volgende opdracht**
 - **Terug in de lijn:** een uitkomst mag naar een eerdere opdracht verwijzen. De speler krijgt die dan opnieuw, behalve als die nog openstaat of net is weggegooid. Gaat een kring vanzelf rond, zonder dat iemand iets doet, dan houdt hij op: bij alleen lezen meteen, en bij te laat zijn na drie keer.
 - **Verder in een andere lijn:** kies bij een uitkomst "begint aan een lijn". Met **Nieuwe lijn...** maak je hem meteen. Kan de volgende lijn nog niet, bijvoorbeeld door te weinig spelers, dan begint hij zodra het wel kan. Een speler doet elke lijn één keer.
 - **Stories:** een story is het hele verhaal en verwijst naar lijnen. Een lijn mag in meer stories zitten. Op de storypagina staan alle lijnen onder elkaar, in de volgorde waarin ze uit elkaar volgen. Iedere speler volgt het verhaal in eigen tempo.
-- **Teams:** een speler hoort bij één team of bij geen. Een uitkomst ("komt bij een team") of een knop op een locatie zet je erin. Teams beheer je bij **Spullen en teams**, met een naam en een uitleg. Een speler leest de uitleg alleen bij het eigen team, onder **Jouw geheime identiteit**.
+- **Spullen:** elk item heeft een plaatje (een emoji), een uitleg en een regel over wat je ermee kunt. Ook kies je of het te stelen is; dat vinkje doet nu nog niets, want stelen zit nog niet in het spel.
+- **Teams:** een speler hoort bij één team of bij geen. Een uitkomst ("komt bij een team") of een knop op een locatie zet je erin. Teams beheer je bij **Spullen en teams**, met een naam en een uitleg. Een speler leest de uitleg alleen bij het eigen team, bij **Ik** onder **Geheime identiteit**.
 - **Gebeurtenissen:** een schakelaar voor het hele feest, bijvoorbeeld een bom: nog niet gebeurd, of wel. Hij gaat om met een knop in Regie, door een uitkomst ("zet in gang") of op een vaste tijd. Er gebeurt dan meteen niets, tenzij je er een bericht, lijn of spullen bij kiest, voor iedereen, één team of wie hem aanzette. Daarna werkt hij als voorwaarde bij een locatie of start, en per uitkomst kies je **altijd**, **na** of **voor** de gebeurtenis. Een nieuw spel zet alles terug.
 - **Uitroepteken:** in de lijst staat achter een lijn hoeveel je nog moet invullen, zoals een plek die niet gekozen is.
 - **Voorwaarden:** bij een knop of start op een locatie, en bij de ID-kaart, kies je met **+ Voorwaarde** wanneer hij geldt: spullen, een team, of een lijn die klaar is. Bij de ID-kaart kan het ook over de ander gaan, of over hetzelfde of een ander team.
@@ -114,7 +115,9 @@ Een lijn verwijst naar een plek, niet naar een kaartje. Welk kaartje bij welke p
 
 Er zijn geen rondes, geen punten en geen einde. Iedereen houdt de hele avond dezelfde codenaam. Bij binnenkomst krijg je een eerste lijn. Daarna komt er elk halfuur een nieuwe, tenzij je al 4 opdrachten hebt. Hoe vaak dat gebeurt, kies je onder **Spel**.
 
-De speler ziet één opdracht groot en de rest als balk. Kleur en woord zeggen hoe het ervoor staat. Een opdracht met een grote klok telt bovenaan af. Met **Gooi weg** is een opdracht mislukt, zodat de anderen verder kunnen. Oude opdrachten staan in het **Menu**. Wie twee uur niets van zich liet horen, krijgt geen nieuwe opdrachten.
+De speler heeft onderaan drie tabbladen. **Hier** is de kaart die je net scande; die springt vanzelf open. **Missies** zijn de opdrachten. **Ik** heeft je spullen, berichten, dossier, geheime identiteit en logboek; bijna alles is ingeklapt, tegen meekijkers. Een stipje zegt dat er iets nieuws is.
+
+Bij **Missies** ziet de speler één opdracht groot en de rest als balk. Kleur en woord zeggen hoe het ervoor staat. Een opdracht met een grote klok telt bovenaan af. Met **Gooi weg** is een opdracht mislukt, zodat de anderen verder kunnen. Oude opdrachten staan in het **Menu**. Wie twee uur niets van zich liet horen, krijgt geen nieuwe opdrachten.
 
 Wil je napraten, tik dan onder **Spel** op **Open de dossiers om na te praten**. Lopende opdrachten vervallen dan.
 

@@ -15,7 +15,8 @@ import type { AskView, QuestStatus, QuestView } from "./views";
 
 /** Een plek met een vaste code. Welk kaartje erbij hoort, kan altijd veranderen. */
 export interface Spot { id: string; name: string; card: string | null; /** Eerdere namen, want die kunnen nog in teksten staan */ was?: string[]; /** Het kaartje is weggehaald */ gone?: boolean; /** Starts die wachten tot deze plek een kaartje heeft */ starts?: Offer[] }
-export interface Item { id: string; name: string; text: string; /** De drager weet niet dat hij het heeft */ hidden: boolean }
+/** hidden: de drager weet niet dat hij het heeft. icon: een emoji. use: wat je ermee kunt. steal: een ander mag het stelen; dat kan in het spel nog nergens. */
+export interface Item { id: string; name: string; text: string; hidden: boolean; icon?: string; use?: string; steal?: boolean }
 
 /** random: het spel kiest iemand. scan: wie er gescand wordt. finder: wie een kaartje vindt en nog geen rol heeft. */
 export type RolePick = "random" | "scan" | "finder";
@@ -384,6 +385,8 @@ export const effectKeys = (t: Task): string[] => t.goal === "read" ? ["done"]
 
 // ---------- bewaren ----------
 
+/** Een emoji kan uit meer tekens bestaan; dit pakt de eerste heel */
+const firstSign = (s: string) => [...new Intl.Segmenter("nl").segment(s)][0]?.segment ?? "";
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const list = (v: unknown, max: number): Record<string, unknown>[] =>
   (Array.isArray(v) ? v.slice(0, max) : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
@@ -1064,9 +1067,14 @@ export const linesAdmin = {
   },
   saveItem(w: WorldState, raw: Record<string, unknown>) {
     const id = text(raw.id, 40);
-    const item: Item = { id, name: text(raw.name, 60), text: text(raw.text, 300), hidden: raw.hidden === true };
-    if (!/^[A-Za-z0-9-]+$/.test(id) || !item.name) throw new GameError("Geef de spullen een naam.");
     const items = (w.items ??= []);
+    // Een ouder bestand kent deze velden niet; dan blijft staan wat er stond
+    const old = items.find((x) => x.id === id);
+    const icon = raw.icon === undefined ? old?.icon : firstSign(text(raw.icon, 40));
+    const use = raw.use === undefined ? old?.use : text(raw.use, 300);
+    const steal = raw.steal === undefined ? old?.steal : raw.steal === true;
+    const item: Item = { id, name: text(raw.name, 60), text: text(raw.text, 300), hidden: raw.hidden === true, ...(icon ? { icon } : {}), ...(use ? { use } : {}), ...(steal ? { steal } : {}) };
+    if (!/^[A-Za-z0-9-]+$/.test(id) || !item.name) throw new GameError("Geef de spullen een naam.");
     const i = items.findIndex((x) => x.id === id);
     if (i < 0 && items.length >= 200) throw new GameError("Er zijn al 200 spullen.");
     if (i < 0) items.push(item);

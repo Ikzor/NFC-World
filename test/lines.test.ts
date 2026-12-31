@@ -514,3 +514,17 @@ describe("starts, teams en stories", () => {
     expect(titles(p!)).toEqual(["Stap vraag"]);
   });
 });
+
+test("Spullen houden hun plaatje bij een ouder bestand, en dubbele tellen op", () => {
+  const w = upgrade(emptyWorld(), seeded(1));
+  admin.importLines(w, story);
+  admin.saveItem(w, { id: "steen", name: "De steen", text: "Grijs.", icon: "👨‍👩‍👧💼", use: "Gooien.", steal: true });
+  admin.importLines(w, story);
+  expect(w.items!.find((i) => i.id === "steen")).toMatchObject({ icon: "👨‍👩‍👧", use: "Gooien.", steal: true });
+  admin.saveItem(w, { id: "steen", name: "De steen", icon: "", use: "", steal: false });
+  expect(w.items!.find((i) => i.id === "steen")).toEqual({ id: "steen", name: "De steen", text: "", hidden: false });
+  const s = setup(2);
+  const p = s.add("Kim");
+  Object.assign(p, { items: ["steen", "veer", "steen"], picklocks: 2 });
+  expect(meView(s.w, p, s.ctx).items.map((i) => [i.name, i.count])).toEqual([["De steen", 2], ["Loper", 2]]);
+});

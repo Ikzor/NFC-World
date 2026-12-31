@@ -72,7 +72,7 @@ function cardsColumn(v: AdminView): HTMLElement[] {
     h("div", { class: "tiles" }, ...v.items.map((i) => {
       const has = me.items.includes(i.id);
       return h("button", { type: "button", class: "tile", "aria-pressed": has ? "true" : "false", title: has ? "Pak af" : "Geef",
-        click: () => void act("setItem", { player: me.id, item: i.id, on: !has }) }, `${i.name}${i.hidden ? " (geheim)" : ""}`);
+        click: () => void act("setItem", { player: me.id, item: i.id, on: !has }) }, `${i.icon ? `${i.icon} ` : ""}${i.name}${i.hidden ? " (geheim)" : ""}`);
     })));
   const teams = !!me && v.teams.length > 0 && h("section", { class: "group item" }, h("h3", {}, `Team van ${me.name}`),
     h("div", { class: "tiles" }, ...v.teams.map((t) => h("button", { type: "button", class: "tile", "aria-pressed": me.team === t.id ? "true" : "false",
